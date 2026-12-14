@@ -1,0 +1,6 @@
+{
+  "name": "AAKANKSHA 2026 — Institute of Science, BHU",
+  "description": "Official event showcase, per-event registration portal, and organizer CSV export system for AAKANKSHA 2026, the Annual Youth Festival of the Institute of Science, Banaras Hindu University.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
