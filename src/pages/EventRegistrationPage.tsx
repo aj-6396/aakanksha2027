@@ -570,7 +570,15 @@ export function EventRegistrationPage() {
                   className="mt-0.5 h-4 w-4 rounded border-white/25 bg-black/40 text-amber-400 focus:ring-amber-400"
                 />
                 <span>
-                  I confirm that the details provided are accurate, I hold a valid Banaras Hindu University student ID card / passbook, and I agree to report 30 minutes before the event at {event.venue}.
+                  I confirm that the details provided are accurate, I hold a valid Banaras Hindu University student ID card / passbook, I agree to report 30 minutes before the event at {event.venue}, and I accept the{' '}
+                  <Link to="/privacy-policy" className="text-amber-300 underline">
+                    Privacy Policy
+                  </Link>{' '}
+                  and{' '}
+                  <Link to="/terms" className="text-amber-300 underline">
+                    Terms of Use
+                  </Link>
+                  .
                 </span>
               </label>
 

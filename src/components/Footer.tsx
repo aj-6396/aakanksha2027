@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { SafeImage } from './SafeImage';
 import { useSiteSettings } from '../hooks/useSiteSettings';
+import { openConsentPrompt } from '../lib/consent';
 
 export function Footer() {
   const { settings } = useSiteSettings();
@@ -99,9 +100,29 @@ export function Footer() {
           </div>
         </div>
 
-        <div className="mt-10 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-500">
+        <div className="mt-10 pt-6 border-t border-white/10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-xs text-slate-500">
           <p>© 2027 AAKANKSHA — Institute of Science, Banaras Hindu University.</p>
-          <p>Built for ISC BHU · Annual Youth Festival Portal</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-slate-400">
+            <Link to="/privacy-policy" className="hover:text-amber-300 transition-colors">
+              Privacy Policy
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link to="/terms" className="hover:text-amber-300 transition-colors">
+              Terms of Use
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link to="/cookies-policy" className="hover:text-amber-300 transition-colors">
+              Cookies & Caching
+            </Link>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => openConsentPrompt()}
+              className="hover:text-amber-300 underline underline-offset-4 transition-colors"
+            >
+              Cookie & Policy Preferences
+            </button>
+          </div>
         </div>
       </div>
     </footer>

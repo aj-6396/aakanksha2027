@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
+import { ConsentPrompt } from './components/ConsentPrompt';
 import { HomePage } from './pages/HomePage';
 import { EventsPage } from './pages/EventsPage';
 import { EventRegistrationPage } from './pages/EventRegistrationPage';
@@ -9,6 +10,9 @@ import { TeamPage } from './pages/TeamPage';
 import { GalleryPage } from './pages/GalleryPage';
 import { ContactPage } from './pages/ContactPage';
 import { AdminPage } from './pages/AdminPage';
+import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
+import { TermsPage } from './pages/TermsPage';
+import { CookiesPolicyPage } from './pages/CookiesPolicyPage';
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
@@ -40,12 +44,16 @@ export default function App() {
             <Route path="/team" element={<TeamPage />} />
             <Route path="/gallery" element={<GalleryPage />} />
             <Route path="/contact" element={<ContactPage />} />
+            <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+            <Route path="/terms" element={<TermsPage />} />
+            <Route path="/cookies-policy" element={<CookiesPolicyPage />} />
             <Route path="/admin" element={<AdminPage initialRole="admin" />} />
             <Route path="/superadmin" element={<AdminPage initialRole="superadmin" />} />
             <Route path="*" element={<HomePage />} />
           </Routes>
         </main>
         <Footer />
+        <ConsentPrompt />
       </div>
     </BrowserRouter>
   );

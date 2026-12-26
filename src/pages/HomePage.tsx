@@ -25,14 +25,45 @@ import {
   subscribeLiveTables,
 } from '../lib/supabasePublic';
 import { SafeImage } from '../components/SafeImage';
+import { getStoredConsent } from '../lib/consent';
+
+type PhaseOption =
+  | 'Phase 1 (Prelims & Written)'
+  | 'Phase 2 (Stage & Auditions)'
+  | 'Finale Week (Grand Finals)';
+
+function readUiPrefs(): { category?: string; phase?: PhaseOption } {
+  try {
+    if (!getStoredConsent()?.cachingAndPreferences) return {};
+    const raw = window.localStorage.getItem('aakanksha_ui_prefs');
+    return raw ? (JSON.parse(raw) as { category?: string; phase?: PhaseOption }) : {};
+  } catch {
+    return {};
+  }
+}
 
 export function HomePage() {
   const { events } = useEvents();
   const { settings } = useSiteSettings();
-  const [selectedCategory, setSelectedCategory] = useState<string>('Music');
-  const [selectedPhase, setSelectedPhase] = useState<
-    'Phase 1 (Prelims & Written)' | 'Phase 2 (Stage & Auditions)' | 'Finale Week (Grand Finals)'
-  >('Phase 1 (Prelims & Written)');
+  const [selectedCategory, setSelectedCategory] = useState<string>(
+    () => readUiPrefs().category || 'Music'
+  );
+  const [selectedPhase, setSelectedPhase] = useState<PhaseOption>(
+    () => readUiPrefs().phase || 'Phase 1 (Prelims & Written)'
+  );
+
+  useEffect(() => {
+    try {
+      if (getStoredConsent()?.cachingAndPreferences) {
+        window.localStorage.setItem(
+          'aakanksha_ui_prefs',
+          JSON.stringify({ category: selectedCategory, phase: selectedPhase })
+        );
+      }
+    } catch {
+      // Ignore storage error
+    }
+  }, [selectedCategory, selectedPhase]);
   const [announcements, setAnnouncements] = useState<FestivalAnnouncement[]>([]);
   const [sponsors, setSponsors] = useState<SponsorRecord[]>(SPONSORS);
 
