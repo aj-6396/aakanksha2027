@@ -142,7 +142,7 @@ export function HomePage() {
                   <SafeImage
                     src="/img/hero-section.webp"
                     alt="AAKANKSHA cultural festival live stage showcase at Institute of Science, BHU"
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover object-[center_15%]"
                     fallbackLabel="AAKANKSHA 2027 Stage Showcase"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#07070D] via-[#07070D]/35 to-transparent" />
