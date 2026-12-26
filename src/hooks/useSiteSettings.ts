@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { fetchLiveSiteSettings, subscribeLiveTables } from '../lib/supabasePublic';
 
 export interface SiteSettings {
   datesBadge: string;
@@ -28,20 +29,15 @@ export function useSiteSettings() {
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
 
   const refresh = useCallback(async () => {
-    try {
-      const res = await fetch('/api/settings');
-      if (!res.ok) return;
-      const data = (await res.json()) as { settings?: Partial<SiteSettings> };
-      if (data?.settings) {
-        setSettings((prev) => ({ ...prev, ...data.settings }));
-      }
-    } catch {
-      // Keep default site settings
+    const live = await fetchLiveSiteSettings();
+    if (live) {
+      setSettings((prev) => ({ ...prev, ...live }));
     }
   }, []);
 
   useEffect(() => {
     refresh();
+    return subscribeLiveTables(['site_settings'], refresh);
   }, [refresh]);
 
   return { settings, refresh };

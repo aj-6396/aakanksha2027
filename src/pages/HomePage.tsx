@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
 import {
@@ -19,6 +19,11 @@ import {
 } from '../data/events';
 import { useEvents } from '../hooks/useEvents';
 import { useSiteSettings } from '../hooks/useSiteSettings';
+import {
+  fetchLiveAnnouncements,
+  fetchLiveSponsors,
+  subscribeLiveTables,
+} from '../lib/supabasePublic';
 import { SafeImage } from '../components/SafeImage';
 
 export function HomePage() {
@@ -31,21 +36,16 @@ export function HomePage() {
   const [announcements, setAnnouncements] = useState<FestivalAnnouncement[]>([]);
   const [sponsors, setSponsors] = useState<SponsorRecord[]>(SPONSORS);
 
-  useEffect(() => {
-    fetch('/api/announcements')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { announcements?: FestivalAnnouncement[] } | null) => {
-        if (data?.announcements) setAnnouncements(data.announcements);
-      })
-      .catch(() => {});
-
-    fetch('/api/sponsors')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { sponsors?: SponsorRecord[] } | null) => {
-        if (data?.sponsors && data.sponsors.length > 0) setSponsors(data.sponsors);
-      })
-      .catch(() => {});
+  const loadLiveCms = useCallback(async () => {
+    const [anns, sp] = await Promise.all([fetchLiveAnnouncements(), fetchLiveSponsors()]);
+    if (anns) setAnnouncements(anns);
+    if (sp) setSponsors(sp);
   }, []);
+
+  useEffect(() => {
+    loadLiveCms();
+    return subscribeLiveTables(['announcements', 'sponsors'], loadLiveCms);
+  }, [loadLiveCms]);
 
   const filteredEvents = useMemo(() => {
     if (selectedCategory === 'All') return events.slice(0, 12);

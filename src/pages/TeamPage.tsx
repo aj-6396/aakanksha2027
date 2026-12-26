@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Code2, Phone } from 'lucide-react';
 import { TEAM_MEMBERS, TeamMemberRecord } from '../data/events';
 import { SafeImage } from '../components/SafeImage';
+import { fetchLiveTeam, subscribeLiveTables } from '../lib/supabasePublic';
 
 function getInitials(name: string): string {
   return name
@@ -26,27 +27,19 @@ export function TeamPage() {
     TEAM_MEMBERS.students.map((m) => ({ ...m, groupType: 'students' }))
   );
 
-  useEffect(() => {
-    fetch('/api/team')
-      .then((r) => (r.ok ? r.json() : null))
-      .then(
-        (
-          data: {
-            leadership?: TeamMemberRecord[];
-            advisors?: TeamMemberRecord[];
-            web?: TeamMemberRecord[];
-            students?: TeamMemberRecord[];
-          } | null
-        ) => {
-          if (!data) return;
-          if (data.leadership && data.leadership.length > 0) setLeadership(data.leadership);
-          if (data.advisors && data.advisors.length > 0) setAdvisors(data.advisors);
-          if (data.web && data.web.length > 0) setWebTeam(data.web);
-          if (data.students && data.students.length > 0) setStudents(data.students);
-        }
-      )
-      .catch(() => {});
+  const loadTeam = useCallback(async () => {
+    const data = await fetchLiveTeam();
+    if (!data) return;
+    setLeadership(data.leadership);
+    setAdvisors(data.advisors);
+    setWebTeam(data.web);
+    setStudents(data.students);
   }, []);
+
+  useEffect(() => {
+    loadTeam();
+    return subscribeLiveTables(['team_members'], loadTeam);
+  }, [loadTeam]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-16">
@@ -70,7 +63,7 @@ export function TeamPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {[...leadership, ...advisors].map((member) => (
             <div
-              key={`${member.groupType}-${member.name}`}
+              key={member.id ?? `${member.groupType}-${member.name}`}
               className="stage-glass flex items-center gap-4 p-5 border border-white/10 rounded-2xl hover:border-amber-400/40 transition-colors"
             >
               <div className="w-16 h-16 rounded-full overflow-hidden bg-[#131426] border border-white/15 shrink-0">
@@ -111,7 +104,7 @@ export function TeamPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {webTeam.map((member) => (
               <div
-                key={`${member.groupType}-${member.name}`}
+                key={member.id ?? `${member.groupType}-${member.name}`}
                 className="stage-glass flex items-center gap-4 p-5 border border-white/10 rounded-2xl hover:border-violet-400/40 transition-colors"
               >
                 <div className="w-16 h-16 rounded-full overflow-hidden bg-gradient-to-br from-violet-600/30 to-fuchsia-600/20 border border-violet-400/30 shrink-0 flex items-center justify-center">
@@ -149,7 +142,7 @@ export function TeamPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {students.map((member) => (
             <div
-              key={member.name}
+              key={member.id ?? member.name}
               className="stage-glass p-5 border border-white/10 rounded-2xl flex flex-col items-center text-center space-y-3 hover:border-violet-400/40 transition-colors"
             >
               <div className="w-24 h-24 rounded-full overflow-hidden bg-[#131426] border-2 border-violet-400/30">

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Bell, CheckCircle2, Eye, EyeOff, Mail, Pin, Plus, Trash2 } from 'lucide-react';
+import { Bell, CheckCircle2, Edit3, Eye, EyeOff, Mail, Pin, Plus, Trash2 } from 'lucide-react';
 import {
   AnnouncementTag,
   FestivalAnnouncement,
@@ -230,6 +230,13 @@ export function AdminTeamSponsorsTab({
   const [mPhone, setMPhone] = useState('');
   const [mImage, setMImage] = useState('/img/logo.png');
 
+  const [editingMemberId, setEditingMemberId] = useState<number | null>(null);
+  const [emName, setEmName] = useState('');
+  const [emRole, setEmRole] = useState('');
+  const [emDept, setEmDept] = useState('');
+  const [emGroup, setEmGroup] = useState<'leadership' | 'advisors' | 'web' | 'students'>('students');
+  const [emImage, setEmImage] = useState('');
+
   const [sName, setSName] = useState('');
   const [sTier, setSTier] = useState<'Title' | 'Co-Sponsor' | 'Partner'>('Partner');
   const [sImage, setSImage] = useState('/img/sponsors/1.png');
@@ -267,6 +274,38 @@ export function AdminTeamSponsorsTab({
       headers: { Authorization: `Bearer ${token}` },
     });
     if (res.status === 401) return onAuthExpired();
+    onRefresh();
+  };
+
+  const startEditMember = (m: TeamMemberRecord) => {
+    if (!m.id) return;
+    setEditingMemberId(m.id);
+    setEmName(m.name);
+    setEmRole(m.role);
+    setEmDept(m.dept);
+    setEmGroup(m.groupType);
+    setEmImage(m.image);
+  };
+
+  const saveEditMember = async (id: number) => {
+    onError(null);
+    const res = await fetch(`/api/admin/team/${id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        name: emName,
+        role: emRole,
+        dept: emDept,
+        groupType: emGroup,
+        image: emImage,
+      }),
+    });
+    if (res.status === 401) return onAuthExpired();
+    if (!res.ok) return onError('Could not update team member.');
+    setEditingMemberId(null);
     onRefresh();
   };
 
@@ -369,29 +408,98 @@ export function AdminTeamSponsorsTab({
         </form>
 
         <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
-          {members.map((m) => (
-            <div
-              key={m.id || m.name}
-              className="rounded-xl border border-white/10 bg-[#0D0E1B] px-4 py-3 flex items-center justify-between gap-3"
-            >
-              <div>
-                <p className="text-xs font-semibold text-white">
-                  {m.name} <span className="text-amber-300 font-normal">· {m.role}</span>
-                </p>
-                <p className="text-[11px] text-slate-400">
-                  {m.groupType} · {m.dept}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => deleteMember(m.id)}
-                className="p-1.5 text-slate-500 hover:text-rose-400"
-                aria-label={`Remove ${m.name}`}
+          {members.map((m) => {
+            const isEditing = editingMemberId === m.id;
+            return (
+              <div
+                key={m.id || m.name}
+                className="rounded-xl border border-white/10 bg-[#0D0E1B] px-4 py-3 space-y-2.5"
               >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          ))}
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold text-white">
+                      {m.name} <span className="text-amber-300 font-normal">· {m.role}</span>
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      {m.groupType} · {m.dept}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {m.id && (
+                      <button
+                        type="button"
+                        onClick={() => (isEditing ? setEditingMemberId(null) : startEditMember(m))}
+                        className="p-1.5 text-slate-400 hover:text-amber-300"
+                        aria-label={`Edit ${m.name}`}
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => deleteMember(m.id)}
+                      className="p-1.5 text-slate-500 hover:text-rose-400"
+                      aria-label={`Remove ${m.name}`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {isEditing && m.id && (
+                  <div className="pt-2 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={emName}
+                      onChange={(e) => setEmName(e.target.value)}
+                      placeholder="Full Name"
+                      className={inputClass}
+                    />
+                    <input
+                      type="text"
+                      value={emRole}
+                      onChange={(e) => setEmRole(e.target.value)}
+                      placeholder="Designation"
+                      className={inputClass}
+                    />
+                    <input
+                      type="text"
+                      value={emDept}
+                      onChange={(e) => setEmDept(e.target.value)}
+                      placeholder="Department"
+                      className={inputClass}
+                    />
+                    <select
+                      value={emGroup}
+                      onChange={(e) =>
+                        setEmGroup(e.target.value as 'leadership' | 'advisors' | 'web' | 'students')
+                      }
+                      className="px-3 py-2 text-xs bg-[#07070D] border border-white/15 rounded-lg text-white"
+                    >
+                      <option value="students">Coordinators</option>
+                      <option value="web">Web Team</option>
+                      <option value="advisors">Faculty Advisor</option>
+                      <option value="leadership">Institute Leadership</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={emImage}
+                      onChange={(e) => setEmImage(e.target.value)}
+                      placeholder="Photo URL"
+                      className={inputClass}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => saveEditMember(m.id!)}
+                      className="px-3 py-2 text-xs font-semibold text-slate-950 bg-amber-400 rounded-lg hover:bg-amber-300"
+                    >
+                      Save Changes
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 

@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { FESTIVAL_EVENTS, FestivalEvent } from '../data/events';
+import { fetchLiveEvents, subscribeLiveTables } from '../lib/supabasePublic';
 
 export interface EventWithCount extends FestivalEvent {
   registeredCount: number;
@@ -19,11 +20,9 @@ export function useEvents() {
 
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch('/api/events');
-      if (!res.ok) throw new Error('Unable to load event catalog');
-      const data = (await res.json()) as { events: EventWithCount[] };
-      if (Array.isArray(data.events) && data.events.length > 0) {
-        setEvents(data.events);
+      const liveEvents = await fetchLiveEvents();
+      if (liveEvents && liveEvents.length > 0) {
+        setEvents(liveEvents);
       }
       setError(null);
     } catch (err) {
@@ -35,6 +34,7 @@ export function useEvents() {
 
   useEffect(() => {
     refresh();
+    return subscribeLiveTables(['events'], refresh);
   }, [refresh]);
 
   return { events, loading, error, refresh };
