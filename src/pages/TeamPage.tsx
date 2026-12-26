@@ -63,7 +63,7 @@ export function TeamPage() {
                 <SafeImage
                   src={member.image}
                   alt={member.name}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-cover object-top"
                   fallbackLabel={member.name}
                 />
               </div>
@@ -96,7 +96,7 @@ export function TeamPage() {
       {/* Student Organizing Team */}
       <section className="space-y-6">
         <h2 className="font-display text-xl font-bold text-white pb-3 border-b border-white/10">
-          Student Coordinators
+          Student Organizing Team
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {students.map((member) => (
@@ -108,16 +108,26 @@ export function TeamPage() {
                 <SafeImage
                   src={member.image}
                   alt={member.name}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-cover object-top"
                   fallbackLabel={member.name}
                 />
               </div>
-              <div className="space-y-1">
-                <p className="text-xs font-semibold text-amber-300">{member.role}</p>
+              <div className="space-y-1 min-w-0 w-full">
+                <p className="text-xs font-semibold text-amber-300 leading-snug">{member.role}</p>
                 <h3 className="font-display text-base font-bold text-white">{member.name}</h3>
                 <p className="text-xs text-slate-400">{member.dept}</p>
+                {member.email && (
+                  <a
+                    href={`mailto:${member.email}`}
+                    className="inline-flex items-center justify-center gap-1 text-[11px] text-slate-300 hover:text-amber-300 pt-1 max-w-full truncate"
+                    title={member.email}
+                  >
+                    <Mail className="w-3 h-3 text-violet-400 shrink-0" />
+                    <span className="truncate">{member.email}</span>
+                  </a>
+                )}
                 {member.phone && (
-                  <p className="inline-flex items-center gap-1 text-xs text-slate-300 tabular-nums pt-1">
+                  <p className="inline-flex items-center justify-center gap-1 text-xs text-slate-300 tabular-nums pt-0.5">
                     <Phone className="w-3 h-3 text-violet-400" />
                     {member.phone}
                   </p>

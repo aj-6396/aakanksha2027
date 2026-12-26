@@ -219,7 +219,7 @@ function seedDatabaseIfEmpty() {
       insertTeam.run('advisors', m.name, m.role, m.dept, m.image, m.email || '', '', order++);
     }
     for (const m of TEAM_MEMBERS.students) {
-      insertTeam.run('students', m.name, m.role, m.dept, m.image, '', m.phone || '', order++);
+      insertTeam.run('students', m.name, m.role, m.dept, m.image, m.email || '', m.phone || '', order++);
     }
   }
 
