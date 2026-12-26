@@ -280,7 +280,7 @@ export function HomePage() {
                     <SafeImage
                       src={cat.image}
                       alt={cat.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      className="w-full h-full object-cover object-[center_20%] group-hover:scale-105 transition-transform duration-300"
                     />
                   </div>
                   <div className="p-3.5">
@@ -333,7 +333,7 @@ export function HomePage() {
                     <SafeImage
                       src={ev.image}
                       alt={ev.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      className="w-full h-full object-cover object-[center_20%] group-hover:scale-105 transition-transform duration-300"
                       fallbackLabel={ev.title}
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#0D0E1B] via-transparent to-transparent" />

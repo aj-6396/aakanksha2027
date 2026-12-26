@@ -2,25 +2,63 @@ import { useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { SafeImage } from '../components/SafeImage';
 
-const GALLERY_NUMBERS = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-  28, 29, 30, 31, 32,
+const GALLERY_ITEMS: { file: string; caption: string }[] = [
+  { file: '11.jpg', caption: 'Live Stage Band Showcase — AAKANKSHA Main Stage' },
+  { file: '28.jpg', caption: 'Dramatic Group Dance Performance in Stage Lights' },
+  { file: '19.jpg', caption: 'Synchronized Lotus Choreography Formation' },
+  { file: '09.jpg', caption: 'Classical Solo Dance under Misty Spotlight' },
+  { file: '23.jpg', caption: 'Classical Vocal & Harmonium Recital at Swatantrata Bhawan' },
+  { file: '10.jpg', caption: 'Solo Western Vocalist on the Main LED Stage' },
+  { file: '06.jpg', caption: 'Mythological Theatre & Monoacting Character Showcase' },
+  { file: '27.jpg', caption: 'Traditional Indian Music Ensemble in Concert' },
+  { file: '08.jpg', caption: 'Folk Group Dance with Glowing Mandala Backdrop' },
+  { file: '04.jpg', caption: 'Solo Western Dance under Crimson Stage Beams' },
+  { file: '17.jpg', caption: 'Vocal Trio Performance on Main Stage' },
+  { file: '40.jpg', caption: 'High-Energy Bollywood Duet Dance Performance' },
+  { file: '25.jpg', caption: 'Fine Arts Corridor Exhibition & Student Artworks' },
+  { file: '26.jpg', caption: 'Solo Performer Commanding the Packed Auditorium' },
+  { file: '38.jpg', caption: 'Backlit Classical Dance Pose before Full House' },
+  { file: '39.jpg', caption: 'Expressive Semi-Classical Dance Recital' },
+  { file: '36.jpg', caption: 'Odissi Classical Dance Grace on Main Stage' },
+  { file: '13.jpg', caption: 'Acoustic & Devotional Evening Soundscape' },
+  { file: '03.jpg', caption: 'Instrumental Solo — Bansuri Flute Recital' },
+  { file: '20.jpg', caption: 'Solo Vocalist Performing on the Main Stage' },
+  { file: '01.jpg', caption: 'Cheering Student Audience in the Auditorium' },
+  { file: '15.jpg', caption: 'Folk Group Winners Receiving Trophy on Stage' },
+  { file: '16.jpg', caption: 'Felicitation of Competition Winners on Stage' },
+  { file: '22.jpg', caption: 'AAKANKSHA Student Organizers & Volunteers Squad' },
+  { file: '21.jpg', caption: 'Organizing Committee Coordinators Behind the Scenes' },
+  { file: '30.jpg', caption: 'Inaugural Deep Prajwalan Ceremony beside Malaviya ji Bust' },
+  { file: '31.jpg', caption: 'Grand Inaugural Panel at Swatantrata Bhawan' },
+  { file: '29.jpg', caption: 'Tribute to Mahamana Pandit Madan Mohan Malaviya' },
+  { file: '32.jpg', caption: 'Chief Guest Welcome & Felicitation Ceremony' },
+  { file: '33.jpg', caption: 'Inaugural Address at the Main Podium' },
+  { file: '34.jpg', caption: 'Festival Advisor Addressing the Gathering' },
+  { file: '35.jpg', caption: 'Chief Guest Keynote Speech on Stage' },
+  { file: '37.jpg', caption: 'Faculty & Dignitaries Watching Live Performances' },
+  { file: '05.jpg', caption: 'Literary & Written Rounds at New Lecture Theatre Complex' },
+  { file: '07.jpg', caption: 'Participants Engaged in Literary Competitions' },
+  { file: '02.jpg', caption: 'Focused Rounds at the Lecture Hall Complex' },
+  { file: '24.jpg', caption: 'Campus Fest Stalls, Crafts & Fun Fair Highlights' },
+  { file: '12.jpg', caption: 'Spotlight Cutting Across Packed Swatantrata Bhawan' },
+  { file: '14.jpg', caption: 'Standing Ovation from the BHU Student Crowd' },
+  { file: '18.jpg', caption: 'Full House at the Institute of Science Cultural Night' },
 ];
 
 export function GalleryPage() {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
 
-  const selectedSrc =
-    selectedIndex !== null ? `/img/gallery/${GALLERY_NUMBERS[selectedIndex]}.webp` : null;
+  const selectedItem = selectedIndex !== null ? GALLERY_ITEMS[selectedIndex] : null;
+  const selectedSrc = selectedItem ? `/img/gallery/2027/${selectedItem.file}` : null;
 
   const showPrev = () => {
     if (selectedIndex === null) return;
-    setSelectedIndex((selectedIndex - 1 + GALLERY_NUMBERS.length) % GALLERY_NUMBERS.length);
+    setSelectedIndex((selectedIndex - 1 + GALLERY_ITEMS.length) % GALLERY_ITEMS.length);
   };
 
   const showNext = () => {
     if (selectedIndex === null) return;
-    setSelectedIndex((selectedIndex + 1) % GALLERY_NUMBERS.length);
+    setSelectedIndex((selectedIndex + 1) % GALLERY_ITEMS.length);
   };
 
   return (
@@ -33,33 +71,35 @@ export function GalleryPage() {
           AAKANKSHA Photo Archive
         </h1>
         <p className="text-sm sm:text-base text-slate-300">
-          Stage highlights, cultural nights, and campus memories from past editions at Banaras Hindu University.
+          Stage highlights, cultural nights, and campus memories from Institute of Science, Banaras Hindu University.
         </p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {GALLERY_NUMBERS.map((num, idx) => {
-          const src = `/img/gallery/${num}.webp`;
+        {GALLERY_ITEMS.map((item, idx) => {
+          const src = `/img/gallery/2027/${item.file}`;
           return (
             <button
-              key={num}
+              key={item.file}
               type="button"
               onClick={() => setSelectedIndex(idx)}
               className="group relative aspect-[4/3] rounded-2xl overflow-hidden border border-white/10 bg-[#0D0E1B] hover:border-amber-400/50 transition-all focus-visible:outline-2 focus-visible:outline-amber-400"
             >
               <SafeImage
                 src={src}
-                alt={`AAKANKSHA Festival Highlight ${num}`}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                fallbackLabel={`Festival Photo ${num}`}
+                alt={item.caption}
+                className="w-full h-full object-cover object-[center_20%] group-hover:scale-105 transition-transform duration-300"
+                fallbackLabel={item.caption}
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-3 text-left">
+                <span className="text-xs font-medium text-white line-clamp-2">{item.caption}</span>
+              </div>
             </button>
           );
         })}
       </div>
 
-      {selectedSrc && (
+      {selectedSrc && selectedItem && (
         <div
           className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4"
           onClick={() => setSelectedIndex(null)}
@@ -85,13 +125,20 @@ export function GalleryPage() {
             <ChevronLeft className="w-5 h-5" />
           </button>
 
-          <img
-            src={selectedSrc}
-            alt="AAKANKSHA Gallery Enlarged View"
-            referrerPolicy="no-referrer"
+          <div
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[85vh] max-w-[88vw] rounded-2xl border border-white/15 object-contain"
-          />
+            className="flex flex-col items-center gap-3 max-w-[88vw]"
+          >
+            <img
+              src={selectedSrc}
+              alt={selectedItem.caption}
+              referrerPolicy="no-referrer"
+              className="max-h-[82vh] max-w-[88vw] rounded-2xl border border-white/15 object-contain"
+            />
+            <p className="text-xs sm:text-sm text-slate-200 text-center px-3 py-1 rounded-full bg-black/60 border border-white/10">
+              {selectedItem.caption}
+            </p>
+          </div>
 
           <button
             type="button"
