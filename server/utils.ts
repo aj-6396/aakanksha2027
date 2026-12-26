@@ -5,7 +5,7 @@ export const BHU_EMAIL_RE = /^[^\s@]+@bhu\.ac\.in$/i;
 export const PHONE_RE = /^\+?[0-9\s-]{10,15}$/;
 export const VALID_ATTENDANCE = new Set(['Pending', 'Present', 'Absent']);
 export const VALID_ANNOUNCEMENT_TAGS = new Set(['Urgent', 'Schedule', 'Results', 'General']);
-export const VALID_TEAM_GROUPS = new Set(['leadership', 'advisors', 'students']);
+export const VALID_TEAM_GROUPS = new Set(['leadership', 'advisors', 'web', 'students']);
 export const VALID_SPONSOR_TIERS = new Set(['Title', 'Co-Sponsor', 'Partner']);
 
 export function cleanText(val: unknown, maxLen: number): string {

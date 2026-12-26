@@ -290,7 +290,7 @@ async function startServer() {
 
   app.get('/api/team', async (_req, res) => {
     if (!supabasePublic) {
-      return res.json({ leadership: [], advisors: [], students: [] });
+      return res.json({ leadership: [], advisors: [], web: [], students: [] });
     }
     const { data, error } = await supabasePublic
       .from('team_members')
@@ -305,6 +305,7 @@ async function startServer() {
     return res.json({
       leadership: serialized.filter((m) => m.groupType === 'leadership'),
       advisors: serialized.filter((m) => m.groupType === 'advisors'),
+      web: serialized.filter((m) => m.groupType === 'web'),
       students: serialized.filter((m) => m.groupType === 'students'),
     });
   });

@@ -47,7 +47,7 @@ export interface FestivalAnnouncement {
 
 export interface TeamMemberRecord {
   id?: number;
-  groupType: 'leadership' | 'advisors' | 'students';
+  groupType: 'leadership' | 'advisors' | 'web' | 'students';
   name: string;
   role: string;
   dept: string;
@@ -1683,6 +1683,7 @@ export const COURSE_YEARS = [
 export const TEAM_MEMBERS: {
   leadership: Omit<TeamMemberRecord, 'groupType'>[];
   advisors: Omit<TeamMemberRecord, 'groupType'>[];
+  web: Omit<TeamMemberRecord, 'groupType'>[];
   students: Omit<TeamMemberRecord, 'groupType'>[];
 } = {
   leadership: [
@@ -1708,6 +1709,20 @@ export const TEAM_MEMBERS: {
       dept: 'Institute of Science, BHU',
       image: '/img/team/advisor.jpg',
       email: 'advisor@bhu.ac.in',
+    },
+  ],
+  web: [
+    {
+      name: 'Ambuj Singh',
+      role: 'Web Developer',
+      dept: 'B.Sc. Maths (Hons.) · Institute of Science, BHU',
+      image: '',
+    },
+    {
+      name: 'Sumit Kumar',
+      role: 'Web Developer',
+      dept: 'B.Sc. Stats (Hons.) · Institute of Science, BHU',
+      image: '',
     },
   ],
   students: [

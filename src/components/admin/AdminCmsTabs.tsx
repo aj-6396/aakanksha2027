@@ -222,7 +222,7 @@ export function AdminTeamSponsorsTab({
   const [mName, setMName] = useState('');
   const [mRole, setMRole] = useState('');
   const [mDept, setMDept] = useState('Institute of Science, BHU');
-  const [mGroup, setMGroup] = useState<'leadership' | 'advisors' | 'students'>('students');
+  const [mGroup, setMGroup] = useState<'leadership' | 'advisors' | 'web' | 'students'>('students');
   const [mPhone, setMPhone] = useState('');
   const [mImage, setMImage] = useState('/img/logo.png');
 
@@ -325,10 +325,11 @@ export function AdminTeamSponsorsTab({
             />
             <select
               value={mGroup}
-              onChange={(e) => setMGroup(e.target.value as 'leadership' | 'advisors' | 'students')}
+              onChange={(e) => setMGroup(e.target.value as 'leadership' | 'advisors' | 'web' | 'students')}
               className="px-3 py-2 text-xs bg-[#0D0E1B] border border-white/15 rounded-lg text-white"
             >
               <option value="students">Student Team</option>
+              <option value="web">Web Team</option>
               <option value="advisors">Faculty Advisor</option>
               <option value="leadership">Institute Leadership</option>
             </select>
