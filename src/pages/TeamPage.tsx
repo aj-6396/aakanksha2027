@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Code2, Mail, Phone } from 'lucide-react';
+import { Code2, Phone } from 'lucide-react';
 import { TEAM_MEMBERS, TeamMemberRecord } from '../data/events';
 import { SafeImage } from '../components/SafeImage';
 
@@ -93,14 +93,6 @@ export function TeamPage() {
                   {member.name}
                 </h3>
                 <p className="text-xs text-slate-400 truncate">{member.dept}</p>
-                {member.email && (
-                  <a
-                    href={`mailto:${member.email}`}
-                    className="inline-flex items-center gap-1 text-[11px] text-slate-300 hover:text-amber-300 pt-1"
-                  >
-                    <Mail className="w-3 h-3" /> {member.email}
-                  </a>
-                )}
               </div>
             </div>
           ))}
@@ -142,14 +134,6 @@ export function TeamPage() {
                     {member.name}
                   </h3>
                   <p className="text-xs text-slate-400">{member.dept}</p>
-                  {member.email && (
-                    <a
-                      href={`mailto:${member.email}`}
-                      className="inline-flex items-center gap-1 text-[11px] text-slate-300 hover:text-amber-300 pt-1"
-                    >
-                      <Mail className="w-3 h-3" /> {member.email}
-                    </a>
-                  )}
                 </div>
               </div>
             ))}
@@ -157,10 +141,10 @@ export function TeamPage() {
         </section>
       )}
 
-      {/* Student Organizing Team */}
+      {/* Coordinators */}
       <section className="space-y-6">
         <h2 className="font-display text-xl font-bold text-white pb-3 border-b border-white/10">
-          Student Organizing Team
+          Coordinators
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {students.map((member) => (
@@ -180,16 +164,6 @@ export function TeamPage() {
                 <p className="text-xs font-semibold text-amber-300 leading-snug">{member.role}</p>
                 <h3 className="font-display text-base font-bold text-white">{member.name}</h3>
                 <p className="text-xs text-slate-400">{member.dept}</p>
-                {member.email && (
-                  <a
-                    href={`mailto:${member.email}`}
-                    className="inline-flex items-center justify-center gap-1 text-[11px] text-slate-300 hover:text-amber-300 pt-1 max-w-full truncate"
-                    title={member.email}
-                  >
-                    <Mail className="w-3 h-3 text-violet-400 shrink-0" />
-                    <span className="truncate">{member.email}</span>
-                  </a>
-                )}
                 {member.phone && (
                   <p className="inline-flex items-center justify-center gap-1 text-xs text-slate-300 tabular-nums pt-0.5">
                     <Phone className="w-3 h-3 text-violet-400" />

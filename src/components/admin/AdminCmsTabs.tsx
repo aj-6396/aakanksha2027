@@ -328,7 +328,7 @@ export function AdminTeamSponsorsTab({
               onChange={(e) => setMGroup(e.target.value as 'leadership' | 'advisors' | 'web' | 'students')}
               className="px-3 py-2 text-xs bg-[#0D0E1B] border border-white/15 rounded-lg text-white"
             >
-              <option value="students">Student Team</option>
+              <option value="students">Coordinators</option>
               <option value="web">Web Team</option>
               <option value="advisors">Faculty Advisor</option>
               <option value="leadership">Institute Leadership</option>
