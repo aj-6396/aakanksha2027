@@ -1743,10 +1743,10 @@ export const TEAM_MEMBERS: {
       image: '/img/team/director.jpg',
     },
     {
-      name: 'Prof. Rajesh Kumar Srivastava',
+      name: 'Prof. Krishna Nand Singh',
       role: 'Dean',
       dept: 'Faculty of Science, BHU',
-      image: '/img/team/dean.jpg',
+      image: '/img/team/2027/dean-krishna-nand-singh.jpg',
     },
   ],
   advisors: [

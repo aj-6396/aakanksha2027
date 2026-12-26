@@ -54,7 +54,7 @@ insert into public.announcements (title, summary, tag, link, pinned, published) 
 end if; end $$;
 do $$ begin if not exists (select 1 from public.team_members) then
 insert into public.team_members (group_type, name, role, dept, image, email, phone, sort_order) values ('leadership', 'Prof. Sanjay Kumar', 'Director', 'Institute of Science, BHU', '/img/team/director.jpg', '', '', 1);
-insert into public.team_members (group_type, name, role, dept, image, email, phone, sort_order) values ('leadership', 'Prof. Rajesh Kumar Srivastava', 'Dean', 'Faculty of Science, BHU', '/img/team/dean.jpg', '', '', 2);
+insert into public.team_members (group_type, name, role, dept, image, email, phone, sort_order) values ('leadership', 'Prof. Krishna Nand Singh', 'Dean', 'Faculty of Science, BHU', '/img/team/2027/dean-krishna-nand-singh.jpg', '', '', 2);
 insert into public.team_members (group_type, name, role, dept, image, email, phone, sort_order) values ('advisors', 'Prof. Madhu G. Tapadia', 'Student Advisor', 'Institute of Science, BHU', '/img/team/advisor.jpg', '', '', 3);
 insert into public.team_members (group_type, name, role, dept, image, email, phone, sort_order) values ('web', 'Ambuj Singh', 'Web Developer', 'B.Sc. Maths (Hons.) · Institute of Science, BHU', '/img/team/2027/ambuj-singh.jpg', '', '', 4);
 insert into public.team_members (group_type, name, role, dept, image, email, phone, sort_order) values ('web', 'Sumit Kumar', 'Web Developer', 'B.Sc. Stats (Hons.) · Institute of Science, BHU', '/img/team/2027/sumit-kumar.jpg', '', '', 5);
