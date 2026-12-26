@@ -26,22 +26,24 @@ export function timingSafeCompareStrings(a: string, b: string): boolean {
   return crypto.timingSafeEqual(digestA, digestB);
 }
 
+export type AuthRole = 'admin' | 'superadmin';
+
 interface TokenPayload {
-  role: 'admin';
+  role: AuthRole;
   iat: number;
   exp: number;
 }
 
-export function signAdminToken(): string {
+export function signAdminToken(role: AuthRole = 'admin'): string {
   const now = Math.floor(Date.now() / 1000);
   const payload: TokenPayload = {
-    role: 'admin',
+    role,
     iat: now,
     exp: now + 12 * 60 * 60,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
-  return `${encoded}.${sig}`;
+  const hmacSig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${hmacSig}`;
 }
 
 export function verifyAdminToken(token: string): TokenPayload | null {
@@ -53,7 +55,9 @@ export function verifyAdminToken(token: string): TokenPayload | null {
   if (!timingSafeCompareStrings(sig, expectedSig)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as TokenPayload;
-    if (parsed.role !== 'admin' || typeof parsed.exp !== 'number') return null;
+    if ((parsed.role !== 'admin' && parsed.role !== 'superadmin') || typeof parsed.exp !== 'number') {
+      return null;
+    }
     if (Math.floor(Date.now() / 1000) > parsed.exp) return null;
     return parsed;
   } catch {
@@ -90,5 +94,23 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction) {
   if (!payload) {
     return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
   }
+  res.locals.adminRole = payload.role;
+  return next();
+}
+
+export function requireSuperadmin(req: Request, res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Superadmin authentication required.' });
+  }
+  const token = authHeader.slice('Bearer '.length).trim();
+  const payload = verifyAdminToken(token);
+  if (!payload) {
+    return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+  }
+  if (payload.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Superadmin privileges required for this action.' });
+  }
+  res.locals.adminRole = payload.role;
   return next();
 }

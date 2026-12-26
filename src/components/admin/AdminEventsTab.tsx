@@ -6,24 +6,28 @@ import { EventWithCount } from '../../hooks/useEvents';
 interface AdminEventsTabProps {
   token: string;
   events: EventWithCount[];
+  isSuperadmin?: boolean;
   onRefresh: () => void;
   onAuthExpired: () => void;
   onError: (msg: string | null) => void;
 }
 
 const PHASES = [
-  'Phase 1 (Jan 29 – Feb 5)',
-  'Phase 2 (Feb 6 – Feb 14)',
-  'Finale Week (Feb 16 – Feb 19)',
+  'Phase 1 (Prelims & Written)',
+  'Phase 2 (Stage & Auditions)',
+  'Finale Week (Grand Finals)',
 ];
 
 export function AdminEventsTab({
   token,
   events,
+  isSuperadmin = false,
   onRefresh,
   onAuthExpired,
   onError,
 }: AdminEventsTabProps) {
+  const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'closed'>('all');
+  const [wingFilter, setWingFilter] = useState<string>('all');
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const [editDate, setEditDate] = useState('');
   const [editTime, setEditTime] = useState('');
@@ -35,7 +39,7 @@ export function AdminEventsTab({
   const [code, setCode] = useState('');
   const [category, setCategory] = useState<string>('Music');
   const [participationType, setParticipationType] = useState<'Solo' | 'Group'>('Solo');
-  const [scheduleDate, setScheduleDate] = useState('Feb 12, 2027');
+  const [scheduleDate, setScheduleDate] = useState('To Be Announced');
   const [venue, setVenue] = useState('New Lecture Theatre Complex, I.Sc., BHU');
   const [phase, setPhase] = useState(PHASES[1]);
   const [shortDescription, setShortDescription] = useState('');
@@ -138,6 +142,14 @@ export function AdminEventsTab({
     onRefresh();
   };
 
+  const visibleEvents = events.filter((ev) => {
+    const isOpen = ev.registrationOpen !== false;
+    if (statusFilter === 'open' && !isOpen) return false;
+    if (statusFilter === 'closed' && isOpen) return false;
+    if (wingFilter !== 'all' && ev.category !== wingFilter) return false;
+    return true;
+  });
+
   const inputClass =
     'w-full px-3 py-2 text-xs bg-black/40 border border-white/15 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400';
 
@@ -146,24 +158,53 @@ export function AdminEventsTab({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="font-display text-xl font-bold text-white">
-            Events & Schedule CMS ({events.length})
+            Events & Registration Toggle ({events.filter((e) => e.registrationOpen !== false).length}/{events.length} Open)
           </h2>
           <p className="text-xs text-slate-400">
-            Open/close registrations, update schedules & venues, or launch new competitions live.
+            Turn individual event registration forms ON or OFF anytime, and update schedules & venues.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowCreate((p) => !p)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-400 rounded-xl hover:bg-amber-300"
-        >
-          <Plus className="w-4 h-4" />
-          {showCreate ? 'Cancel New Event' : 'Add New Event'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={wingFilter}
+            onChange={(e) => setWingFilter(e.target.value)}
+            aria-label="Filter events by cultural wing"
+            className="px-3 py-2 text-xs bg-[#0D0E1B] border border-white/15 rounded-xl text-white"
+          >
+            <option value="all">All Wings</option>
+            {EVENT_CATEGORIES.map((c) => (
+              <option key={c.slug} value={c.name}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | 'open' | 'closed')}
+            aria-label="Filter events by registration status"
+            className="px-3 py-2 text-xs bg-[#0D0E1B] border border-white/15 rounded-xl text-white"
+          >
+            <option value="all">All Status</option>
+            <option value="open">Open Only</option>
+            <option value="closed">Closed Only</option>
+          </select>
+
+          {isSuperadmin && (
+            <button
+              type="button"
+              onClick={() => setShowCreate((p) => !p)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-400 rounded-xl hover:bg-amber-300"
+            >
+              <Plus className="w-4 h-4" />
+              {showCreate ? 'Cancel New Event' : 'Add New Event'}
+            </button>
+          )}
+        </div>
       </div>
 
-      {showCreate && (
+      {isSuperadmin && showCreate && (
         <form
           onSubmit={createEvent}
           className="stage-glass rounded-2xl border border-amber-400/30 p-5 space-y-4"
@@ -249,7 +290,7 @@ export function AdminEventsTab({
       )}
 
       <div className="space-y-3">
-        {events.map((ev) => {
+        {visibleEvents.map((ev) => {
           const isOpen = ev.registrationOpen !== false;
           const isEditing = editingSlug === ev.slug;
           return (
@@ -297,7 +338,7 @@ export function AdminEventsTab({
                     {isEditing ? 'Close' : 'Edit Schedule'}
                   </button>
 
-                  {ev.registeredCount === 0 && (
+                  {isSuperadmin && ev.registeredCount === 0 && (
                     <button
                       type="button"
                       onClick={() => deleteEvent(ev.slug)}

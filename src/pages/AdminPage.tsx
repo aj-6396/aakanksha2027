@@ -3,15 +3,19 @@ import {
   BarChart3,
   Bell,
   CalendarCog,
+  Crown,
+  Globe,
   Inbox,
   LogOut,
   RefreshCw,
+  ShieldCheck,
   Users,
   UsersRound,
 } from 'lucide-react';
 import { FestivalAnnouncement, SponsorRecord, TeamMemberRecord } from '../data/events';
 import { EventWithCount } from '../hooks/useEvents';
-import { AdminAuthGate, AdminStatus } from '../components/admin/AdminAuthGate';
+import { DEFAULT_SITE_SETTINGS, SiteSettings } from '../hooks/useSiteSettings';
+import { AdminAuthGate, AdminStatus, PortalRole } from '../components/admin/AdminAuthGate';
 import { AdminOverviewData, AdminOverviewTab } from '../components/admin/AdminOverviewTab';
 import {
   AdminRegistrationsTab,
@@ -24,11 +28,25 @@ import {
   AdminTeamSponsorsTab,
   ContactMessageRecord,
 } from '../components/admin/AdminCmsTabs';
+import {
+  SuperadminSecurityTab,
+  SuperadminSiteTab,
+  SuperadminSystemData,
+} from '../components/admin/SuperadminPanels';
 
-type AdminTab = 'overview' | 'registrations' | 'events' | 'announcements' | 'cms' | 'inbox';
+type AdminTab =
+  | 'overview'
+  | 'site'
+  | 'registrations'
+  | 'events'
+  | 'announcements'
+  | 'cms'
+  | 'inbox'
+  | 'security';
 
-export function AdminPage() {
+export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole }) {
   const [token, setToken] = useState<string | null>(null);
+  const [role, setRole] = useState<PortalRole>(initialRole);
   const [status, setStatus] = useState<AdminStatus | null>(null);
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [loadingData, setLoadingData] = useState(false);
@@ -41,6 +59,8 @@ export function AdminPage() {
   const [teamMembers, setTeamMembers] = useState<TeamMemberRecord[]>([]);
   const [sponsors, setSponsors] = useState<SponsorRecord[]>([]);
   const [contacts, setContacts] = useState<ContactMessageRecord[]>([]);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const [systemData, setSystemData] = useState<SuperadminSystemData | null>(null);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -69,7 +89,7 @@ export function AdminPage() {
     const headers = { Authorization: `Bearer ${token}` };
 
     try {
-      const [ovRes, regRes, evRes, annRes, teamRes, spRes, inbRes] = await Promise.all([
+      const requests: Promise<Response>[] = [
         fetch('/api/admin/overview', { headers }),
         fetch('/api/admin/events-with-registrations', { headers }),
         fetch('/api/events'),
@@ -77,7 +97,14 @@ export function AdminPage() {
         fetch('/api/admin/team', { headers }),
         fetch('/api/admin/sponsors', { headers }),
         fetch('/api/admin/contacts', { headers }),
-      ]);
+        fetch('/api/settings'),
+      ];
+      if (role === 'superadmin') {
+        requests.push(fetch('/api/superadmin/system', { headers }));
+      }
+
+      const [ovRes, regRes, evRes, annRes, teamRes, spRes, inbRes, setRes, sysRes] =
+        await Promise.all(requests);
 
       if ([ovRes, regRes, annRes, teamRes, spRes, inbRes].some((r) => r.status === 401)) {
         handleAuthExpired();
@@ -109,12 +136,19 @@ export function AdminPage() {
         const d = (await inbRes.json()) as { messages: ContactMessageRecord[] };
         setContacts(d.messages || []);
       }
+      if (setRes.ok) {
+        const d = (await setRes.json()) as { settings?: SiteSettings };
+        if (d.settings) setSiteSettings(d.settings);
+      }
+      if (sysRes && sysRes.ok) {
+        setSystemData((await sysRes.json()) as SuperadminSystemData);
+      }
     } catch {
       setDataError('Network error while syncing organizer portal data.');
     } finally {
       setLoadingData(false);
     }
-  }, [token, handleAuthExpired]);
+  }, [token, role, handleAuthExpired]);
 
   useEffect(() => {
     if (token) {
@@ -126,43 +160,67 @@ export function AdminPage() {
     return (
       <AdminAuthGate
         status={status}
-        onAuthenticated={(newToken) => {
+        initialRole={initialRole}
+        onAuthenticated={(newToken, loggedInRole) => {
           setDataError(null);
+          setRole(loggedInRole);
+          setActiveTab(loggedInRole === 'superadmin' ? 'site' : 'overview');
           setToken(newToken);
         }}
       />
     );
   }
 
-  const tabs: { id: AdminTab; label: string; icon: typeof BarChart3 }[] = [
+  const isSuperadmin = role === 'superadmin';
+
+  const tabs: { id: AdminTab; label: string; icon: typeof BarChart3; superOnly?: boolean }[] = [
     { id: 'overview', label: 'Overview', icon: BarChart3 },
+    { id: 'site', label: 'Site Controls & Bulk Gates', icon: Globe, superOnly: true },
     { id: 'registrations', label: 'Registrations & Scoring', icon: Users },
-    { id: 'events', label: 'Events CMS', icon: CalendarCog },
+    { id: 'events', label: isSuperadmin ? 'Events CMS' : 'Events & Toggle', icon: CalendarCog },
     { id: 'announcements', label: 'Announcements', icon: Bell },
-    { id: 'cms', label: 'Team & Sponsors', icon: UsersRound },
+    { id: 'cms', label: 'Team & Sponsors', icon: UsersRound, superOnly: true },
     { id: 'inbox', label: `Inbox (${overview?.unreadContacts ?? 0})`, icon: Inbox },
+    { id: 'security', label: 'Security & System', icon: ShieldCheck, superOnly: true },
   ];
+
+  const visibleTabs = tabs.filter((t) => !t.superOnly || isSuperadmin);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-white/10">
         <div>
-          <p className="text-xs font-semibold text-amber-400 uppercase tracking-wider">
-            AAKANKSHA 2027 · Organizer Command Center
-          </p>
-          <h1 className="font-display text-3xl font-extrabold text-white mt-1">
-            Festival Management & Rosters
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider border ${
+                isSuperadmin
+                  ? 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/40'
+                  : 'bg-amber-400/15 text-amber-300 border-amber-400/35'
+              }`}
+            >
+              {isSuperadmin && <Crown className="w-3 h-3" />}
+              {isSuperadmin ? 'Superadmin Console' : 'Admin Panel'}
+            </span>
+            <span className="text-xs text-slate-400">AAKANKSHA 2027 · I.Sc., BHU</span>
+          </div>
+          <h1 className="font-display text-3xl font-extrabold text-white mt-2">
+            {isSuperadmin ? 'Master Festival Control Center' : 'Coordinator Operations Desk'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Manage registrations, QR check-ins, judge scores, events, live announcements, team, sponsors, and contact messages.
+            {isSuperadmin
+              ? 'Full authority: bulk open/close registrations, live frontend site settings, team & sponsors CMS, record deletion, and credential management.'
+              : 'Coordinator desk: open or close individual event forms, check-in participants, record judge scores, post notices, and answer inquiries.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             type="button"
-            onClick={loadAllAdminData}
+            onClick={() => {
+              loadStatus();
+              loadAllAdminData();
+            }}
             disabled={loadingData}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-200 bg-white/5 border border-white/15 rounded-xl hover:bg-white/10 disabled:opacity-60"
           >
@@ -182,7 +240,7 @@ export function AdminPage() {
 
       {/* Navigation Tabs */}
       <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white/5 border border-white/10 rounded-2xl">
-        {tabs.map((tab) => {
+        {visibleTabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
           return (
@@ -192,7 +250,9 @@ export function AdminPage() {
               onClick={() => setActiveTab(tab.id)}
               className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
                 active
-                  ? 'bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 shadow-sm'
+                  ? isSuperadmin
+                    ? 'bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white shadow-sm'
+                    : 'bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 shadow-sm'
                   : 'text-slate-300 hover:text-white hover:bg-white/5'
               }`}
             >
@@ -214,10 +274,25 @@ export function AdminPage() {
 
       {activeTab === 'overview' && <AdminOverviewTab overview={overview} />}
 
+      {activeTab === 'site' && isSuperadmin && (
+        <SuperadminSiteTab
+          token={token}
+          settings={siteSettings}
+          systemData={systemData}
+          onRefresh={() => {
+            loadStatus();
+            loadAllAdminData();
+          }}
+          onAuthExpired={handleAuthExpired}
+          onError={setDataError}
+        />
+      )}
+
       {activeTab === 'registrations' && (
         <AdminRegistrationsTab
           token={token}
           eventsData={eventsData}
+          isSuperadmin={isSuperadmin}
           onRefresh={loadAllAdminData}
           onAuthExpired={handleAuthExpired}
           onError={setDataError}
@@ -228,6 +303,7 @@ export function AdminPage() {
         <AdminEventsTab
           token={token}
           events={allEvents}
+          isSuperadmin={isSuperadmin}
           onRefresh={loadAllAdminData}
           onAuthExpired={handleAuthExpired}
           onError={setDataError}
@@ -238,17 +314,19 @@ export function AdminPage() {
         <AdminAnnouncementsTab
           token={token}
           announcements={announcements}
+          isSuperadmin={isSuperadmin}
           onRefresh={loadAllAdminData}
           onAuthExpired={handleAuthExpired}
           onError={setDataError}
         />
       )}
 
-      {activeTab === 'cms' && (
+      {activeTab === 'cms' && isSuperadmin && (
         <AdminTeamSponsorsTab
           token={token}
           members={teamMembers}
           sponsors={sponsors}
+          isSuperadmin={isSuperadmin}
           onRefresh={loadAllAdminData}
           onAuthExpired={handleAuthExpired}
           onError={setDataError}
@@ -259,7 +337,25 @@ export function AdminPage() {
         <AdminInboxTab
           token={token}
           messages={contacts}
+          isSuperadmin={isSuperadmin}
           onRefresh={loadAllAdminData}
+          onAuthExpired={handleAuthExpired}
+          onError={setDataError}
+        />
+      )}
+
+      {activeTab === 'security' && isSuperadmin && (
+        <SuperadminSecurityTab
+          token={token}
+          systemData={systemData}
+          authModes={{
+            adminMode: status?.admin?.mode,
+            superadminMode: status?.superadmin?.mode,
+          }}
+          onRefresh={() => {
+            loadStatus();
+            loadAllAdminData();
+          }}
           onAuthExpired={handleAuthExpired}
           onError={setDataError}
         />

@@ -1,7 +1,9 @@
 import { Link } from 'react-router-dom';
 import { SafeImage } from './SafeImage';
+import { useSiteSettings } from '../hooks/useSiteSettings';
 
 export function Footer() {
+  const { settings } = useSiteSettings();
   return (
     <footer className="border-t border-white/10 bg-[#05050A] text-slate-300 mt-20">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
@@ -91,8 +93,8 @@ export function Footer() {
               Varanasi, Uttar Pradesh 221005
             </p>
             <div className="text-sm text-slate-400 space-y-1">
-              <p>Email: isc.aakanksha@bhu.ac.in</p>
-              <p className="tabular-nums">Coordinators: +91 9807007464 / +91 9955882269</p>
+              <p>Email: {settings.contactEmail}</p>
+              <p className="tabular-nums">Helpline: {settings.contactPhones}</p>
             </div>
           </div>
         </div>

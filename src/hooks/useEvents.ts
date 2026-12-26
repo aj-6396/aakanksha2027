@@ -8,7 +8,11 @@ export interface EventWithCount extends FestivalEvent {
 
 export function useEvents() {
   const [events, setEvents] = useState<EventWithCount[]>(() =>
-    FESTIVAL_EVENTS.map((ev) => ({ ...ev, registeredCount: 0, registrationOpen: true }))
+    FESTIVAL_EVENTS.map((ev) => ({
+      ...ev,
+      registeredCount: 0,
+      registrationOpen: ev.registrationOpen ?? false,
+    }))
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

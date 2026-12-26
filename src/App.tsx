@@ -40,7 +40,8 @@ export default function App() {
             <Route path="/team" element={<TeamPage />} />
             <Route path="/gallery" element={<GalleryPage />} />
             <Route path="/contact" element={<ContactPage />} />
-            <Route path="/admin" element={<AdminPage />} />
+            <Route path="/admin" element={<AdminPage initialRole="admin" />} />
+            <Route path="/superadmin" element={<AdminPage initialRole="superadmin" />} />
             <Route path="*" element={<HomePage />} />
           </Routes>
         </main>

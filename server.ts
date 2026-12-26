@@ -5,8 +5,10 @@ import { createServer as createViteServer } from 'vite';
 import {
   AnnouncementRow,
   CATEGORY_SLUG_MAP,
+  DEFAULT_SITE_SETTINGS_ROW,
   EventRow,
   RegistrationRow,
+  SiteSettingsRow,
   SponsorRow,
   TeamRow,
   VALID_CATEGORIES,
@@ -15,15 +17,18 @@ import {
   serializeAnnouncement,
   serializeEvent,
   serializeRegistration,
+  serializeSiteSettings,
   serializeSponsor,
   serializeTeamMember,
   supabaseAdmin,
   supabasePublic,
 } from './server/supabase.ts';
 import {
+  AuthRole,
   hashPasscode,
   rateLimit,
   requireAdmin,
+  requireSuperadmin,
   signAdminToken,
   timingSafeCompareStrings,
   verifyPasscodeHash,
@@ -329,6 +334,23 @@ async function startServer() {
     });
   });
 
+  app.get('/api/settings', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!supabasePublic) {
+      return res.json({ settings: serializeSiteSettings(DEFAULT_SITE_SETTINGS_ROW) });
+    }
+    const { data, error } = await supabasePublic
+      .from('site_settings')
+      .select('*')
+      .eq('id', 1)
+      .maybeSingle();
+
+    if (error || !data) {
+      return res.json({ settings: serializeSiteSettings(DEFAULT_SITE_SETTINGS_ROW) });
+    }
+    return res.json({ settings: serializeSiteSettings(data as SiteSettingsRow) });
+  });
+
   app.post('/api/contact', rateLimit(10, 60_000), async (req: Request, res: Response) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
 
@@ -355,33 +377,54 @@ async function startServer() {
     });
   });
 
-  // ===================== ADMIN AUTH =====================
+  // ===================== ADMIN & SUPERADMIN AUTH =====================
 
   app.get('/api/admin/status', async (_req, res) => {
-    const envPasscode = process.env.ADMIN_PASSCODE?.trim();
-    if (envPasscode) {
-      return res.json({ configured: true, mode: 'env' });
-    }
-    if (!supabaseAdmin) {
-      return res.json({ configured: true, mode: 'env' });
-    }
-    const { data } = await supabaseAdmin
-      .from('admin_config')
-      .select('password_hash')
-      .eq('id', 1)
-      .maybeSingle();
+    const envAdmin = process.env.ADMIN_PASSCODE?.trim();
+    const envSuper = process.env.SUPERADMIN_PASSCODE?.trim();
 
-    if (data) {
-      return res.json({ configured: true, mode: 'claimed' });
+    let dbAdmin = false;
+    let dbSuper = false;
+    if (supabaseAdmin) {
+      const { data } = await supabaseAdmin.from('admin_config').select('id');
+      const ids = new Set(((data || []) as { id: number }[]).map((r) => r.id));
+      dbAdmin = ids.has(1);
+      dbSuper = ids.has(2);
     }
-    return res.json({ configured: false, mode: 'unclaimed' });
+
+    const adminStatus = envAdmin
+      ? { configured: true, mode: 'env' as const }
+      : dbAdmin
+      ? { configured: true, mode: 'claimed' as const }
+      : { configured: false, mode: 'unclaimed' as const };
+
+    const superadminStatus = envSuper
+      ? { configured: true, mode: 'env' as const }
+      : dbSuper
+      ? { configured: true, mode: 'claimed' as const }
+      : { configured: false, mode: 'unclaimed' as const };
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      configured: adminStatus.configured,
+      mode: adminStatus.mode,
+      admin: adminStatus,
+      superadmin: superadminStatus,
+    });
   });
 
   app.post('/api/admin/bootstrap', rateLimit(10, 60_000), async (req: Request, res: Response) => {
-    const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+    const body = req.body as Record<string, unknown>;
+    const role: AuthRole = body.role === 'superadmin' ? 'superadmin' : 'admin';
+    const rowId = role === 'superadmin' ? 2 : 1;
+    const envPasscode =
+      role === 'superadmin'
+        ? process.env.SUPERADMIN_PASSCODE?.trim()
+        : process.env.ADMIN_PASSCODE?.trim();
+
     if (envPasscode) {
       return res.status(403).json({
-        error: 'Admin passcode is managed via server environment configuration.',
+        error: `${role === 'superadmin' ? 'Superadmin' : 'Admin'} passcode is managed via server environment configuration.`,
       });
     }
     if (!supabaseAdmin) return missingSecretResponse(res);
@@ -389,15 +432,14 @@ async function startServer() {
     const { data: existing } = await supabaseAdmin
       .from('admin_config')
       .select('id')
-      .eq('id', 1)
+      .eq('id', rowId)
       .maybeSingle();
     if (existing) {
       return res.status(409).json({
-        error: 'Admin passcode has already been claimed. Please sign in.',
+        error: `${role === 'superadmin' ? 'Superadmin' : 'Admin'} passcode has already been claimed. Please sign in.`,
       });
     }
 
-    const body = req.body as Record<string, unknown>;
     const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
     if (passcode.length < 8 || passcode.length > 128) {
       return res.status(400).json({ error: 'Passcode must be between 8 and 128 characters.' });
@@ -405,27 +447,33 @@ async function startServer() {
 
     const { error } = await supabaseAdmin
       .from('admin_config')
-      .insert({ id: 1, password_hash: hashPasscode(passcode) });
+      .insert({ id: rowId, role, password_hash: hashPasscode(passcode) });
 
     if (error) {
-      return res.status(409).json({ error: 'Admin passcode has already been claimed.' });
+      return res.status(409).json({ error: 'Passcode has already been claimed.' });
     }
-    return res.status(201).json({ token: signAdminToken() });
+    return res.status(201).json({ token: signAdminToken(role), role });
   });
 
   app.post('/api/admin/login', rateLimit(12, 60_000), async (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
+    const role: AuthRole = body.role === 'superadmin' ? 'superadmin' : 'admin';
+    const rowId = role === 'superadmin' ? 2 : 1;
     const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
     if (!passcode) {
-      return res.status(400).json({ error: 'Please enter the administrator passcode.' });
+      return res.status(400).json({ error: 'Please enter the passcode.' });
     }
 
-    const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+    const envPasscode =
+      role === 'superadmin'
+        ? process.env.SUPERADMIN_PASSCODE?.trim()
+        : process.env.ADMIN_PASSCODE?.trim();
+
     if (envPasscode) {
       if (!timingSafeCompareStrings(passcode, envPasscode)) {
-        return res.status(401).json({ error: 'Invalid administrator passcode.' });
+        return res.status(401).json({ error: `Invalid ${role} passcode.` });
       }
-      return res.json({ token: signAdminToken() });
+      return res.json({ token: signAdminToken(role), role });
     }
 
     if (!supabaseAdmin) return missingSecretResponse(res);
@@ -433,16 +481,18 @@ async function startServer() {
     const { data: row } = await supabaseAdmin
       .from('admin_config')
       .select('password_hash')
-      .eq('id', 1)
+      .eq('id', rowId)
       .maybeSingle();
 
     if (!row?.password_hash) {
-      return res.status(403).json({ error: 'Administrator passcode has not been set up yet.' });
+      return res.status(403).json({
+        error: `${role === 'superadmin' ? 'Superadmin' : 'Admin'} passcode has not been set up yet.`,
+      });
     }
     if (!verifyPasscodeHash(passcode, row.password_hash)) {
-      return res.status(401).json({ error: 'Invalid administrator passcode.' });
+      return res.status(401).json({ error: `Invalid ${role} passcode.` });
     }
-    return res.json({ token: signAdminToken() });
+    return res.json({ token: signAdminToken(role), role });
   });
 
   // ===================== ADMIN OVERVIEW & REGISTRATIONS =====================
@@ -693,7 +743,7 @@ async function startServer() {
     return res.json({ registration: serializeRegistration(updated as RegistrationRow) });
   });
 
-  app.delete('/api/admin/registrations/:id', requireAdmin, async (req, res) => {
+  app.delete('/api/admin/registrations/:id', requireSuperadmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
 
     const id = Number(req.params.id);
@@ -716,17 +766,17 @@ async function startServer() {
 
   // ===================== ADMIN EVENTS CMS =====================
 
-  app.post('/api/admin/events', requireAdmin, async (req, res) => {
+  app.post('/api/admin/events', requireSuperadmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
 
     const body = req.body as Record<string, unknown>;
     const title = cleanText(body.title, 120);
     const category = cleanText(body.category, 40);
     const participationType = body.participationType === 'Group' ? 'Group' : 'Solo';
-    const scheduleDate = cleanText(body.scheduleDate, 80) || 'Feb 2027';
+    const scheduleDate = cleanText(body.scheduleDate, 80) || 'To Be Announced';
     const scheduleTime =
       cleanText(body.scheduleTime, 120) || 'New Lecture Theatre Complex, I.Sc., BHU';
-    const phase = cleanText(body.phase, 80) || 'Phase 1 (Jan 29 – Feb 5)';
+    const phase = cleanText(body.phase, 80) || 'Phase 1 (Prelims & Written)';
     const venue = cleanText(body.venue, 140) || 'Institute of Science, BHU';
     const shortDescription = cleanText(body.shortDescription, 300);
     const image = cleanText(body.image, 200) || '/img/events/miscallenous.jpeg';
@@ -800,7 +850,7 @@ async function startServer() {
         accompaniment_label: '',
         accompaniment_options: [],
         rules: rules.length ? rules : ['Valid BHU Student ID required.'],
-        registration_open: body.registrationOpen !== false,
+        registration_open: body.registrationOpen === true,
       })
       .select('*')
       .single();
@@ -885,7 +935,7 @@ async function startServer() {
     return res.json({ event: serializeEvent(updated as EventRow, count ?? 0) });
   });
 
-  app.delete('/api/admin/events/:slug', requireAdmin, async (req, res) => {
+  app.delete('/api/admin/events/:slug', requireSuperadmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
 
     const slug = cleanText(req.params.slug, 64);
@@ -987,7 +1037,7 @@ async function startServer() {
     return res.json({ announcement: serializeAnnouncement(updated as AnnouncementRow) });
   });
 
-  app.delete('/api/admin/announcements/:id', requireAdmin, async (req, res) => {
+  app.delete('/api/admin/announcements/:id', requireSuperadmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
 
     const id = Number(req.params.id);
@@ -1017,7 +1067,7 @@ async function startServer() {
     return res.json({ members: ((data || []) as TeamRow[]).map(serializeTeamMember) });
   });
 
-  app.post('/api/admin/team', requireAdmin, async (req, res) => {
+  app.post('/api/admin/team', requireSuperadmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
 
     const body = req.body as Record<string, unknown>;
@@ -1067,7 +1117,7 @@ async function startServer() {
     return res.status(201).json({ member: serializeTeamMember(created as TeamRow) });
   });
 
-  app.patch('/api/admin/team/:id', requireAdmin, async (req, res) => {
+  app.patch('/api/admin/team/:id', requireSuperadmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
 
     const id = Number(req.params.id);
@@ -1102,7 +1152,7 @@ async function startServer() {
     return res.json({ member: serializeTeamMember(updated as TeamRow) });
   });
 
-  app.delete('/api/admin/team/:id', requireAdmin, async (req, res) => {
+  app.delete('/api/admin/team/:id', requireSuperadmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
 
     const id = Number(req.params.id);
@@ -1125,7 +1175,7 @@ async function startServer() {
     return res.json({ sponsors: ((data || []) as SponsorRow[]).map(serializeSponsor) });
   });
 
-  app.post('/api/admin/sponsors', requireAdmin, async (req, res) => {
+  app.post('/api/admin/sponsors', requireSuperadmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
 
     const body = req.body as Record<string, unknown>;
@@ -1158,7 +1208,7 @@ async function startServer() {
     return res.status(201).json({ sponsor: serializeSponsor(created as SponsorRow) });
   });
 
-  app.patch('/api/admin/sponsors/:id', requireAdmin, async (req, res) => {
+  app.patch('/api/admin/sponsors/:id', requireSuperadmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
 
     const id = Number(req.params.id);
@@ -1191,7 +1241,7 @@ async function startServer() {
     return res.json({ sponsor: serializeSponsor(updated as SponsorRow) });
   });
 
-  app.delete('/api/admin/sponsors/:id', requireAdmin, async (req, res) => {
+  app.delete('/api/admin/sponsors/:id', requireSuperadmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
 
     const id = Number(req.params.id);
@@ -1252,7 +1302,7 @@ async function startServer() {
     return res.json({ ok: true, status });
   });
 
-  app.delete('/api/admin/contacts/:id', requireAdmin, async (req, res) => {
+  app.delete('/api/admin/contacts/:id', requireSuperadmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
 
     const id = Number(req.params.id);
@@ -1265,6 +1315,188 @@ async function startServer() {
     if (error) return res.status(500).json({ error: 'Unable to delete message.' });
     if (!data || data.length === 0) return res.status(404).json({ error: 'Message not found.' });
     return res.json({ ok: true });
+  });
+
+  // ===================== SUPERADMIN EXCLUSIVE CONTROLS =====================
+
+  app.post('/api/superadmin/events/bulk-toggle', requireSuperadmin, async (req, res) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+
+    const body = req.body as Record<string, unknown>;
+    if (typeof body.registrationOpen !== 'boolean') {
+      return res.status(400).json({ error: 'registrationOpen boolean flag is required.' });
+    }
+    const category = cleanText(body.category, 40);
+    if (category && category !== 'all' && !VALID_CATEGORIES.has(category)) {
+      return res.status(400).json({ error: 'Invalid cultural wing category.' });
+    }
+
+    let query = supabaseAdmin
+      .from('events')
+      .update({
+        registration_open: body.registrationOpen,
+        updated_at: new Date().toISOString(),
+      });
+
+    if (category && category !== 'all') {
+      query = query.eq('category', category);
+    } else {
+      query = query.neq('slug', '');
+    }
+
+    const { data, error } = await query.select('slug');
+    if (error) {
+      return res.status(500).json({ error: 'Unable to bulk toggle event registrations.' });
+    }
+    return res.json({
+      ok: true,
+      registrationOpen: body.registrationOpen,
+      category: category || 'all',
+      updatedCount: (data || []).length,
+    });
+  });
+
+  app.patch('/api/superadmin/settings', requireSuperadmin, async (req, res) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+
+    const { data: existingData } = await supabaseAdmin
+      .from('site_settings')
+      .select('*')
+      .eq('id', 1)
+      .maybeSingle();
+    const existing = (existingData as SiteSettingsRow | null) ?? DEFAULT_SITE_SETTINGS_ROW;
+
+    const body = req.body as Record<string, unknown>;
+    const datesBadge =
+      body.datesBadge !== undefined ? cleanText(body.datesBadge, 80) : existing.dates_badge;
+    const heroTagline =
+      body.heroTagline !== undefined ? cleanText(body.heroTagline, 180) : existing.hero_tagline;
+    const scheduleSubtitle =
+      body.scheduleSubtitle !== undefined
+        ? cleanText(body.scheduleSubtitle, 240)
+        : existing.schedule_subtitle;
+    const registrationBanner =
+      body.registrationBanner !== undefined
+        ? cleanText(body.registrationBanner, 320)
+        : existing.registration_banner;
+    const showRegistrationBanner =
+      typeof body.showRegistrationBanner === 'boolean'
+        ? body.showRegistrationBanner
+        : existing.show_registration_banner;
+    const brochureUrl =
+      body.brochureUrl !== undefined ? cleanText(body.brochureUrl, 240) : existing.brochure_url;
+    const contactEmail =
+      body.contactEmail !== undefined ? cleanText(body.contactEmail, 120) : existing.contact_email;
+    const contactPhones =
+      body.contactPhones !== undefined
+        ? cleanText(body.contactPhones, 140)
+        : existing.contact_phones;
+
+    if (!datesBadge || !heroTagline || !contactEmail) {
+      return res.status(400).json({ error: 'Dates badge, hero tagline, and contact email cannot be empty.' });
+    }
+
+    const { data: updated, error } = await supabaseAdmin
+      .from('site_settings')
+      .upsert({
+        id: 1,
+        dates_badge: datesBadge,
+        hero_tagline: heroTagline,
+        schedule_subtitle: scheduleSubtitle,
+        registration_banner: registrationBanner,
+        show_registration_banner: showRegistrationBanner,
+        brochure_url: brochureUrl,
+        contact_email: contactEmail,
+        contact_phones: contactPhones,
+        updated_at: new Date().toISOString(),
+      })
+      .select('*')
+      .single();
+
+    if (error || !updated) {
+      return res.status(500).json({ error: 'Unable to update site settings.' });
+    }
+    return res.json({ settings: serializeSiteSettings(updated as SiteSettingsRow) });
+  });
+
+  app.post('/api/superadmin/security/passcode', requireSuperadmin, async (req, res) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+
+    const body = req.body as Record<string, unknown>;
+    const targetRole: AuthRole = body.targetRole === 'superadmin' ? 'superadmin' : 'admin';
+    const newPasscode = typeof body.newPasscode === 'string' ? body.newPasscode.trim() : '';
+
+    if (newPasscode.length < 8 || newPasscode.length > 128) {
+      return res.status(400).json({ error: 'New passcode must be between 8 and 128 characters.' });
+    }
+
+    const envOverride =
+      targetRole === 'superadmin'
+        ? process.env.SUPERADMIN_PASSCODE?.trim()
+        : process.env.ADMIN_PASSCODE?.trim();
+    if (envOverride) {
+      return res.status(403).json({
+        error: `${targetRole} passcode is currently locked by server environment configuration.`,
+      });
+    }
+
+    const rowId = targetRole === 'superadmin' ? 2 : 1;
+    const { error } = await supabaseAdmin.from('admin_config').upsert({
+      id: rowId,
+      role: targetRole,
+      password_hash: hashPasscode(newPasscode),
+      claimed_at: new Date().toISOString(),
+    });
+
+    if (error) {
+      return res.status(500).json({ error: 'Unable to update passcode.' });
+    }
+    return res.json({
+      ok: true,
+      targetRole,
+      message: `${targetRole === 'superadmin' ? 'Superadmin' : 'Admin'} passcode updated successfully.`,
+    });
+  });
+
+  app.get('/api/superadmin/system', requireSuperadmin, async (_req, res) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+
+    try {
+      const [eventsRes, regsRes, annRes, teamRes, spRes, msgRes] = await Promise.all([
+        supabaseAdmin.from('events').select('category, registration_open'),
+        supabaseAdmin.from('registrations').select('id', { count: 'exact', head: true }),
+        supabaseAdmin.from('announcements').select('id', { count: 'exact', head: true }),
+        supabaseAdmin.from('team_members').select('id', { count: 'exact', head: true }),
+        supabaseAdmin.from('sponsors').select('id', { count: 'exact', head: true }),
+        supabaseAdmin.from('contact_messages').select('id', { count: 'exact', head: true }),
+      ]);
+
+      const evRows = (eventsRes.data || []) as { category: string; registration_open: boolean }[];
+      const wingMap = new Map<string, { category: string; total: number; open: number }>();
+      for (const e of evRows) {
+        const cur = wingMap.get(e.category) || { category: e.category, total: 0, open: 0 };
+        cur.total += 1;
+        if (e.registration_open) cur.open += 1;
+        wingMap.set(e.category, cur);
+      }
+
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({
+        counts: {
+          events: evRows.length,
+          openEvents: evRows.filter((e) => e.registration_open).length,
+          closedEvents: evRows.filter((e) => !e.registration_open).length,
+          registrations: regsRes.count ?? 0,
+          announcements: annRes.count ?? 0,
+          teamMembers: teamRes.count ?? 0,
+          sponsors: spRes.count ?? 0,
+          contacts: msgRes.count ?? 0,
+        },
+        wingBreakdown: Array.from(wingMap.values()),
+      });
+    } catch {
+      return res.status(500).json({ error: 'Unable to load system diagnostics.' });
+    }
   });
 
   // ===================== VITE / STATIC SERVING =====================

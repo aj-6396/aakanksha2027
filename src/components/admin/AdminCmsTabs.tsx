@@ -19,6 +19,7 @@ export interface ContactMessageRecord {
 
 interface CmsBaseProps {
   token: string;
+  isSuperadmin?: boolean;
   onRefresh: () => void;
   onAuthExpired: () => void;
   onError: (msg: string | null) => void;
@@ -27,6 +28,7 @@ interface CmsBaseProps {
 export function AdminAnnouncementsTab({
   token,
   announcements,
+  isSuperadmin = false,
   onRefresh,
   onAuthExpired,
   onError,
@@ -196,13 +198,15 @@ export function AdminAnnouncementsTab({
               >
                 {ann.published ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
               </button>
-              <button
-                type="button"
-                onClick={() => remove(ann.id)}
-                className="px-2.5 py-1.5 text-xs rounded-lg border bg-white/5 text-slate-400 hover:text-rose-400 border-white/10"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              {isSuperadmin && (
+                <button
+                  type="button"
+                  onClick={() => remove(ann.id)}
+                  className="px-2.5 py-1.5 text-xs rounded-lg border bg-white/5 text-slate-400 hover:text-rose-400 border-white/10"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
         ))}
@@ -462,6 +466,7 @@ export function AdminTeamSponsorsTab({
 export function AdminInboxTab({
   token,
   messages,
+  isSuperadmin = false,
   onRefresh,
   onAuthExpired,
 }: CmsBaseProps & { messages: ContactMessageRecord[] }) {
@@ -533,13 +538,15 @@ export function AdminInboxTab({
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                   {m.status === 'Resolved' ? 'Reopen' : 'Resolve'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => remove(m.id)}
-                  className="p-1.5 text-slate-500 hover:text-rose-400 rounded-lg border border-white/10"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {isSuperadmin && (
+                  <button
+                    type="button"
+                    onClick={() => remove(m.id)}
+                    className="p-1.5 text-slate-500 hover:text-rose-400 rounded-lg border border-white/10"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             </div>
           ))}

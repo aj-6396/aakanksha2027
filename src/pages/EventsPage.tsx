@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowRight, Calendar, Clock, FileText, Lock, MapPin, Search } from 'lucide-react';
 import { EVENT_CATEGORIES } from '../data/events';
 import { useEvents } from '../hooks/useEvents';
+import { useSiteSettings } from '../hooks/useSiteSettings';
 import { SafeImage } from '../components/SafeImage';
 
 export function EventsPage() {
@@ -14,6 +15,7 @@ export function EventsPage() {
   }, [categorySlug]);
 
   const { events } = useEvents();
+  const { settings } = useSiteSettings();
   const [category, setCategory] = useState<string>(initialCat);
   const [modeFilter, setModeFilter] = useState<'All' | 'Solo' | 'Group'>('All');
   const [search, setSearch] = useState('');
@@ -51,7 +53,7 @@ export function EventsPage() {
         </div>
 
         <a
-          href="/assets/aistudio/AAKANSHA_2026-Brochure_dba811fe.pdf"
+          href={settings.brochureUrl}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-white/10 border border-white/15 rounded-xl hover:bg-white/15 transition-colors whitespace-nowrap shrink-0 self-start md:self-auto"
@@ -60,6 +62,15 @@ export function EventsPage() {
           Download Official Brochure (PDF)
         </a>
       </div>
+
+      {settings.showRegistrationBanner && settings.registrationBanner && (
+        <div className="stage-glass rounded-2xl border border-amber-400/30 bg-amber-400/[0.06] px-5 py-3.5 text-xs sm:text-sm text-amber-100 flex items-center justify-between gap-3">
+          <span>{settings.registrationBanner}</span>
+          <span className="font-mono text-[11px] font-semibold text-amber-300 shrink-0">
+            {settings.datesBadge}
+          </span>
+        </div>
+      )}
 
       {/* Filter & Search Toolbar */}
       <div className="stage-glass p-4 border border-white/10 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">

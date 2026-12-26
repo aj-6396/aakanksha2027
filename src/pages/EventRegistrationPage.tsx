@@ -44,9 +44,11 @@ export function EventRegistrationPage() {
 
   const event =
     events.find((e) => e.slug === slug) ||
-    FESTIVAL_EVENTS.map((e) => ({ ...e, registeredCount: 0, registrationOpen: true })).find(
-      (e) => e.slug === slug
-    );
+    FESTIVAL_EVENTS.map((e) => ({
+      ...e,
+      registeredCount: 0,
+      registrationOpen: e.registrationOpen ?? false,
+    })).find((e) => e.slug === slug);
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -349,14 +351,14 @@ export function EventRegistrationPage() {
               <h2 className="font-display text-2xl font-bold text-white">
                 Registrations Currently Closed
               </h2>
-              <p className="text-sm text-slate-300 max-w-md mx-auto">
-                Online registrations for <strong className="text-white">{event.title}</strong> are paused by the organizing committee.
+              <p className="text-sm text-slate-300 max-w-md mx-auto leading-relaxed">
+                Online registrations for <strong className="text-white">{event.title}</strong> are currently closed and will open when enabled by the organizing committee. Review the official rules on the left meanwhile.
               </p>
               <Link
                 to="/events"
                 className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-slate-950 bg-amber-400 rounded-xl hover:bg-amber-300"
               >
-                Browse Open Events
+                Back to All Events
               </Link>
             </div>
           ) : (

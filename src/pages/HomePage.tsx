@@ -18,14 +18,16 @@ import {
   SponsorRecord,
 } from '../data/events';
 import { useEvents } from '../hooks/useEvents';
+import { useSiteSettings } from '../hooks/useSiteSettings';
 import { SafeImage } from '../components/SafeImage';
 
 export function HomePage() {
   const { events } = useEvents();
+  const { settings } = useSiteSettings();
   const [selectedCategory, setSelectedCategory] = useState<string>('Music');
   const [selectedPhase, setSelectedPhase] = useState<
-    'Phase 1 (Jan 29 – Feb 5)' | 'Phase 2 (Feb 6 – Feb 14)' | 'Finale Week (Feb 16 – Feb 19)'
-  >('Phase 1 (Jan 29 – Feb 5)');
+    'Phase 1 (Prelims & Written)' | 'Phase 2 (Stage & Auditions)' | 'Finale Week (Grand Finals)'
+  >('Phase 1 (Prelims & Written)');
   const [announcements, setAnnouncements] = useState<FestivalAnnouncement[]>([]);
   const [sponsors, setSponsors] = useState<SponsorRecord[]>(SPONSORS);
 
@@ -76,7 +78,7 @@ export function HomePage() {
             >
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-amber-400/30 bg-amber-400/10 text-amber-200 text-xs font-medium">
                 <Flame className="w-3.5 h-3.5 text-amber-400" />
-                Institute of Science · BHU · Jan 29 – Feb 19, 2027
+                Institute of Science · BHU · {settings.datesBadge}
               </div>
 
               <div className="space-y-3">
@@ -87,7 +89,7 @@ export function HomePage() {
                   </span>
                 </h1>
                 <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-xl">
-                  Reverberating talents since 1995 — Spread the Colors of Diversity! Explore{' '}
+                  {settings.heroTagline} Explore{' '}
                   <span className="text-white font-semibold">
                     {events.length} solo & group competitions
                   </span>{' '}
@@ -106,7 +108,7 @@ export function HomePage() {
                   <ArrowRight className="w-4 h-4" />
                 </Link>
                 <a
-                  href="/assets/aistudio/AAKANSHA_2026-Brochure_dba811fe.pdf"
+                  href={settings.brochureUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 px-5 py-3.5 text-sm font-semibold text-white bg-white/10 border border-white/15 rounded-xl hover:bg-white/15 transition-colors whitespace-nowrap"
@@ -157,10 +159,10 @@ export function HomePage() {
                       </p>
                     </div>
                     <Link
-                      to="/register/solo-vocal-classical"
+                      to="/events/music"
                       className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-violet-600/90 hover:bg-violet-500 backdrop-blur-md border border-violet-300/30 rounded-xl transition-colors whitespace-nowrap shrink-0"
                     >
-                      Register for Music
+                      Explore Music Wing
                       <ArrowRight className="w-3.5 h-3.5" />
                     </Link>
                   </div>
@@ -389,16 +391,16 @@ export function HomePage() {
                 AAKANKSHA 2027 Festival Calendar
               </h2>
               <p className="text-sm sm:text-base text-slate-400">
-                Audition rounds at New Lecture Theatre Complex · Carnival & Finals at Swatantrata Bhawan (Feb 18–19, 2027).
+                {settings.scheduleSubtitle}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white/5 border border-white/10 rounded-xl self-start">
               {(
                 [
-                  'Phase 1 (Jan 29 – Feb 5)',
-                  'Phase 2 (Feb 6 – Feb 14)',
-                  'Finale Week (Feb 16 – Feb 19)',
+                  'Phase 1 (Prelims & Written)',
+                  'Phase 2 (Stage & Auditions)',
+                  'Finale Week (Grand Finals)',
                 ] as const
               ).map((tab) => (
                 <button
@@ -445,7 +447,7 @@ export function HomePage() {
                   to={`/register/${ev.slug}`}
                   className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-violet-600/80 hover:bg-violet-500 border border-violet-400/30 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
-                  Register
+                  {ev.registrationOpen !== false ? 'Register' : 'Rules & Info'}
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
               </div>

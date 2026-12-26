@@ -71,6 +71,7 @@ const ALL_COLUMN_KEYS: ExportColumnKey[] = EXPORT_COLUMN_OPTIONS.map((c) => c.ke
 interface AdminRegistrationsTabProps {
   token: string;
   eventsData: EventWithUsers[];
+  isSuperadmin?: boolean;
   onRefresh: () => void;
   onAuthExpired: () => void;
   onError: (msg: string | null) => void;
@@ -79,6 +80,7 @@ interface AdminRegistrationsTabProps {
 export function AdminRegistrationsTab({
   token,
   eventsData,
+  isSuperadmin = false,
   onRefresh,
   onAuthExpired,
   onError,
@@ -416,7 +418,7 @@ export function AdminRegistrationsTab({
                       <th className="py-3 px-4">Track / Team</th>
                       <th className="py-3 px-4">Attendance</th>
                       <th className="py-3 px-4">Score (0–100)</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
+                      {isSuperadmin && <th className="py-3 px-4 text-right">Actions</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/10 text-xs">
@@ -510,35 +512,37 @@ export function AdminRegistrationsTab({
                               )}
                             </div>
                           </td>
-                          <td className="py-3 px-4 text-right whitespace-nowrap">
-                            {confirmDeleteId === row.id ? (
-                              <div className="inline-flex items-center gap-1.5">
+                          {isSuperadmin && (
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                              {confirmDeleteId === row.id ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDelete(row.id)}
+                                    className="px-2 py-1 text-xs font-semibold text-white bg-rose-600 rounded-md hover:bg-rose-500"
+                                  >
+                                    Confirm
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="px-2 py-1 text-xs text-slate-300 hover:text-white"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
                                 <button
                                   type="button"
-                                  onClick={() => handleDelete(row.id)}
-                                  className="px-2 py-1 text-xs font-semibold text-white bg-rose-600 rounded-md hover:bg-rose-500"
+                                  onClick={() => setConfirmDeleteId(row.id)}
+                                  aria-label={`Delete registration ${row.registrationCode}`}
+                                  className="p-1.5 text-slate-500 hover:text-rose-400 rounded-md"
                                 >
-                                  Confirm
+                                  <Trash2 className="w-4 h-4" />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                  className="px-2 py-1 text-xs text-slate-300 hover:text-white"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(row.id)}
-                                aria-label={`Delete registration ${row.registrationCode}`}
-                                className="p-1.5 text-slate-500 hover:text-rose-400 rounded-md"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            )}
-                          </td>
+                              )}
+                            </td>
+                          )}
                         </tr>
                       );
                     })}

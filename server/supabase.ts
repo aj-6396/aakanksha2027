@@ -220,6 +220,46 @@ export function serializeSponsor(row: SponsorRow) {
   };
 }
 
+export interface SiteSettingsRow {
+  id: number;
+  dates_badge: string;
+  hero_tagline: string;
+  schedule_subtitle: string;
+  registration_banner: string;
+  show_registration_banner: boolean;
+  brochure_url: string;
+  contact_email: string;
+  contact_phones: string;
+  updated_at?: string;
+}
+
+export const DEFAULT_SITE_SETTINGS_ROW: SiteSettingsRow = {
+  id: 1,
+  dates_badge: 'Dates To Be Announced',
+  hero_tagline: 'Reverberating talents since 1995 — Spread the Colors of Diversity!',
+  schedule_subtitle:
+    'Audition rounds at New Lecture Theatre Complex · Carnival & Finals at Swatantrata Bhawan · Dates To Be Announced.',
+  registration_banner:
+    'Event registration forms are currently closed and will open individually soon. Please review the official rules meanwhile.',
+  show_registration_banner: true,
+  brochure_url: '/assets/aistudio/AAKANSHA_2026-Brochure_dba811fe.pdf',
+  contact_email: 'isc.aakanksha@bhu.ac.in',
+  contact_phones: '+91 9807007464 / +91 9955882269',
+};
+
+export function serializeSiteSettings(row: SiteSettingsRow) {
+  return {
+    datesBadge: row.dates_badge,
+    heroTagline: row.hero_tagline,
+    scheduleSubtitle: row.schedule_subtitle,
+    registrationBanner: row.registration_banner,
+    showRegistrationBanner: Boolean(row.show_registration_banner),
+    brochureUrl: row.brochure_url,
+    contactEmail: row.contact_email,
+    contactPhones: row.contact_phones,
+  };
+}
+
 export async function queryRegistrations(
   client: SupabaseClient,
   filters: { eventSlug?: string; category?: string; search?: string }

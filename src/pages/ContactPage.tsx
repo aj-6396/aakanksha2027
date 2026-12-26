@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2, Mail, MapPin, Phone } from 'lucide-react';
+import { useSiteSettings } from '../hooks/useSiteSettings';
 
 export function ContactPage() {
+  const { settings } = useSiteSettings();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [subject, setSubject] = useState('');
@@ -65,16 +67,12 @@ export function ContactPage() {
         <div className="stage-glass p-6 border border-white/10 rounded-2xl space-y-2">
           <Mail className="w-5 h-5 text-violet-400" />
           <h2 className="font-display text-base font-bold text-white">Email</h2>
-          <p className="text-sm text-slate-300">isc.aakanksha@bhu.ac.in</p>
+          <p className="text-sm text-slate-300">{settings.contactEmail}</p>
         </div>
         <div className="stage-glass p-6 border border-white/10 rounded-2xl space-y-2">
           <Phone className="w-5 h-5 text-fuchsia-400" />
-          <h2 className="font-display text-base font-bold text-white">Coordinators</h2>
-          <p className="text-sm text-slate-300 tabular-nums">
-            Abhinay: +91 9807007464
-            <br />
-            Deepak: +91 9955882269
-          </p>
+          <h2 className="font-display text-base font-bold text-white">Helpline</h2>
+          <p className="text-sm text-slate-300 tabular-nums">{settings.contactPhones}</p>
         </div>
       </div>
 
