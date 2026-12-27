@@ -93,11 +93,11 @@ export function TeamPage() {
         <h2 className="font-display text-xl font-bold text-white pb-3 border-b border-white/10">
           Institute of Science Patrons & Advisors
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {[...leadership, ...advisors].map((member) => (
             <div
               key={member.id ?? `${member.groupType}-${member.name}`}
-              className="relative stage-glass flex items-center gap-4 p-5 border border-white/10 rounded-2xl hover:border-amber-400/40 transition-colors"
+              className="relative stage-glass flex flex-col items-center text-center gap-4 p-6 sm:p-7 border border-white/10 rounded-2xl hover:border-amber-400/40 transition-colors"
             >
               {editMode && member.id && (
                 <button
@@ -109,7 +109,7 @@ export function TeamPage() {
                   <Pencil className="w-3 h-3" /> Edit
                 </button>
               )}
-              <div className="w-16 h-16 rounded-full overflow-hidden bg-[#131426] border border-white/15 shrink-0">
+              <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden bg-[#131426] border-2 border-amber-400/35 shrink-0 shadow-lg shadow-black/40">
                 <SafeImage
                   src={member.image}
                   alt={member.name}
@@ -117,18 +117,18 @@ export function TeamPage() {
                   fallbackLabel={member.name}
                 />
               </div>
-              <div className="min-w-0 space-y-0.5">
+              <div className="min-w-0 space-y-1">
                 <p
-                  className={`text-xs font-semibold ${
+                  className={`text-xs font-semibold uppercase tracking-wider ${
                     member.groupType === 'advisors' ? 'text-amber-300' : 'text-violet-300'
                   }`}
                 >
                   {member.role}
                 </p>
-                <h3 className="font-display text-base font-bold text-white truncate">
+                <h3 className="font-display text-lg sm:text-xl font-bold text-white">
                   {member.name}
                 </h3>
-                <p className="text-xs text-slate-400 truncate">{member.dept}</p>
+                <p className="text-xs sm:text-sm text-slate-400">{member.dept}</p>
               </div>
             </div>
           ))}
@@ -144,11 +144,17 @@ export function TeamPage() {
               Web Team
             </h2>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div
+            className={`grid gap-6 ${
+              webTeam.length >= 3
+                ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+                : 'grid-cols-1 sm:grid-cols-2'
+            }`}
+          >
             {webTeam.map((member) => (
               <div
                 key={member.id ?? `${member.groupType}-${member.name}`}
-                className="relative stage-glass flex items-center gap-4 p-5 border border-white/10 rounded-2xl hover:border-violet-400/40 transition-colors"
+                className="relative stage-glass flex flex-col items-center text-center gap-3.5 p-6 border border-white/10 rounded-2xl hover:border-violet-400/40 transition-colors"
               >
                 {editMode && member.id && (
                   <button
@@ -160,7 +166,7 @@ export function TeamPage() {
                     <Pencil className="w-3 h-3" /> Edit
                   </button>
                 )}
-                <div className="w-16 h-16 rounded-full overflow-hidden bg-gradient-to-br from-violet-600/30 to-fuchsia-600/20 border border-violet-400/30 shrink-0 flex items-center justify-center">
+                <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full overflow-hidden bg-gradient-to-br from-violet-600/30 to-fuchsia-600/20 border-2 border-violet-400/35 shrink-0 flex items-center justify-center shadow-lg shadow-black/40">
                   {member.image ? (
                     <SafeImage
                       src={member.image}
@@ -169,17 +175,17 @@ export function TeamPage() {
                       fallbackLabel={member.name}
                     />
                   ) : (
-                    <span className="font-display text-lg font-bold text-amber-300 tracking-wide">
+                    <span className="font-display text-xl font-bold text-amber-300 tracking-wide">
                       {getInitials(member.name)}
                     </span>
                   )}
                 </div>
-                <div className="min-w-0 space-y-0.5">
-                  <p className="text-xs font-semibold text-violet-300">{member.role}</p>
-                  <h3 className="font-display text-base font-bold text-white truncate">
-                    {member.name}
-                  </h3>
-                  <p className="text-xs text-slate-400">{member.dept}</p>
+                <div className="min-w-0 space-y-1">
+                  <p className="text-xs font-semibold text-violet-300 uppercase tracking-wider">
+                    {member.role}
+                  </p>
+                  <h3 className="font-display text-lg font-bold text-white">{member.name}</h3>
+                  <p className="text-xs sm:text-sm text-slate-400">{member.dept}</p>
                 </div>
               </div>
             ))}
