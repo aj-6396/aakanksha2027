@@ -1197,7 +1197,32 @@ describe('Phase 1 Security & Access Controls', () => {
     });
     expect(disallowed.status).toBe(400);
 
-    // Valid Solo registration with 2 accompanists saves formatted accompaniment string
+    // Reject accompanist missing BHU Enrollment No. (compulsory across all events)
+    const missingRoll = await sendAppRequest(app, 'POST', '/api/registrations', {
+      body: {
+        ...basePayload,
+        eventSlug: 'classical-vocal-solo',
+        email: 'aarav2b@bhu.ac.in',
+        accompanists: [{ name: 'Priya Singh', enrollmentNo: '', role: 'Harmonium' }],
+      },
+    });
+    expect(missingRoll.status).toBe(400);
+
+    // Reject accompanist missing Full Name
+    const missingName = await sendAppRequest(app, 'POST', '/api/registrations', {
+      body: {
+        ...basePayload,
+        eventSlug: 'group-vocal-indian',
+        email: 'aarav2c@bhu.ac.in',
+        participationMode: 'Group',
+        teamName: 'Kashi Swara',
+        teamMembers: ['Neha Gupta'],
+        accompanists: [{ name: '', enrollmentNo: '2425ISC022', role: 'Harmonium' }],
+      },
+    });
+    expect(missingName.status).toBe(400);
+
+    // Valid Solo registration with 2 accompanists (both name & enrollment compulsory)
     const soloOk = await sendAppRequest(app, 'POST', '/api/registrations', {
       body: {
         ...basePayload,
@@ -1205,13 +1230,13 @@ describe('Phase 1 Security & Access Controls', () => {
         email: 'aarav3@bhu.ac.in',
         accompanists: [
           { name: 'Rohan Verma', enrollmentNo: '2425isc021', role: 'Tabla' },
-          { name: 'Priya Singh', enrollmentNo: '', role: 'Harmonium' },
+          { name: 'Priya Singh', enrollmentNo: '2425isc022', role: 'Harmonium' },
         ],
       },
     });
     expect(soloOk.status).toBe(201);
     expect(soloOk.body.registration.accompaniment).toBe(
-      'Rohan Verma (2425ISC021 · Tabla); Priya Singh (Harmonium)'
+      'Rohan Verma (2425ISC021 · Tabla); Priya Singh (2425ISC022 · Harmonium)'
     );
 
     // Valid Group registration with both teammates AND accompanists

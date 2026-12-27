@@ -309,9 +309,9 @@ export function createApiApp() {
             error: 'Each accompanist must include a full name (at least 2 characters).',
           });
         }
-        if (aRoll && !/^[A-Z0-9\-/]{3,40}$/.test(aRoll)) {
+        if (!aRoll || !/^[A-Z0-9\-/]{3,40}$/.test(aRoll)) {
           return res.status(400).json({
-            error: `Please enter a valid BHU Enrollment / Roll Number for accompanist "${aName}".`,
+            error: `BHU Enrollment / Roll Number is compulsory for accompanist "${aName}".`,
           });
         }
         parsedAccompanists.push({ name: aName, enrollmentNo: aRoll, role: aRole });

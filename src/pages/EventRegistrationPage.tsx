@@ -166,6 +166,21 @@ export function EventRegistrationPage() {
       return;
     }
 
+    if (maxAccompanists > 0) {
+      for (let i = 0; i < accompanists.length; i += 1) {
+        const aName = accompanists[i].name.trim();
+        const aRoll = accompanists[i].enrollmentNo.trim().toUpperCase();
+        if (aName.length < 2) {
+          setError(`Accompanist ${i + 1}: Full Name is compulsory (at least 2 characters).`);
+          return;
+        }
+        if (!/^[A-Z0-9\-/]{3,40}$/.test(aRoll)) {
+          setError(`Accompanist ${i + 1}: A valid BHU Enrollment / Roll Number is compulsory.`);
+          return;
+        }
+      }
+    }
+
     setSubmitting(true);
     try {
       const res = await fetch('/api/registrations', {
@@ -638,8 +653,8 @@ export function EventRegistrationPage() {
                       </p>
                       <p className="text-xs text-slate-400">
                         {event.slug === 'mehndi'
-                          ? 'Add your partner/subject on whose hand Mehndi will be applied (must carry valid BHU ID).'
-                          : 'Add student accompanists (instrumentalist, sound/mic cue, props/makeup helper). Each accompanist must carry a valid BHU Student ID / passbook.'}
+                          ? 'Add your partner/subject on whose hand Mehndi will be applied. Both Full Name and BHU Enrollment / Roll No. are compulsory.'
+                          : 'Add student accompanists (instrumentalist, sound/mic cue, props/makeup helper). Both Full Name and BHU Enrollment / Roll No. are compulsory for every accompanist.'}
                       </p>
                     </div>
                     {accompanists.length < maxAccompanists && (
@@ -674,11 +689,15 @@ export function EventRegistrationPage() {
                           />
                           <input
                             type="text"
+                            required
+                            minLength={3}
                             maxLength={40}
+                            pattern="[A-Za-z0-9\-/]+"
+                            title="Compulsory: Enter a valid BHU Enrollment / Roll Number"
                             value={acc.enrollmentNo}
                             onChange={(e) => updateAccompanist(idx, 'enrollmentNo', e.target.value)}
-                            placeholder="BHU Roll No. (optional)"
-                            aria-label={`Accompanist ${idx + 1} BHU Roll Number`}
+                            placeholder="BHU Enrollment / Roll No. *"
+                            aria-label={`Accompanist ${idx + 1} BHU Enrollment Number`}
                             className={`sm:col-span-4 font-mono uppercase ${inputClass}`}
                           />
                           <div className="sm:col-span-3 flex items-center gap-2">
