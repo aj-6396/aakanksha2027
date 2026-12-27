@@ -218,6 +218,78 @@ export function serializePublicTeamMember(row: TeamRow) {
   };
 }
 
+export interface OrganizerPermissions {
+  canViewRegistrations: boolean;
+  canExportCsv: boolean;
+  canEditAttendanceScore: boolean;
+  canToggleEvents: boolean;
+  canManageAnnouncements: boolean;
+  canManageInbox: boolean;
+  allowedCategories: string[];
+}
+
+export const DEFAULT_ADMIN_PERMISSIONS: OrganizerPermissions = {
+  canViewRegistrations: true,
+  canExportCsv: true,
+  canEditAttendanceScore: true,
+  canToggleEvents: true,
+  canManageAnnouncements: true,
+  canManageInbox: true,
+  allowedCategories: [],
+};
+
+export const FULL_SUPERADMIN_PERMISSIONS: OrganizerPermissions = {
+  ...DEFAULT_ADMIN_PERMISSIONS,
+  allowedCategories: [],
+};
+
+export function normalizeOrganizerPermissions(
+  raw: unknown,
+  role: 'admin' | 'superadmin' = 'admin'
+): OrganizerPermissions {
+  if (role === 'superadmin') {
+    return { ...FULL_SUPERADMIN_PERMISSIONS, allowedCategories: [] };
+  }
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const allowedCategories = Array.isArray(src.allowedCategories)
+    ? Array.from(
+        new Set(
+          src.allowedCategories
+            .map((c) => (typeof c === 'string' ? c.trim() : ''))
+            .filter((c) => VALID_CATEGORIES.has(c))
+        )
+      )
+    : [];
+
+  return {
+    canViewRegistrations:
+      typeof src.canViewRegistrations === 'boolean'
+        ? src.canViewRegistrations
+        : DEFAULT_ADMIN_PERMISSIONS.canViewRegistrations,
+    canExportCsv:
+      typeof src.canExportCsv === 'boolean'
+        ? src.canExportCsv
+        : DEFAULT_ADMIN_PERMISSIONS.canExportCsv,
+    canEditAttendanceScore:
+      typeof src.canEditAttendanceScore === 'boolean'
+        ? src.canEditAttendanceScore
+        : DEFAULT_ADMIN_PERMISSIONS.canEditAttendanceScore,
+    canToggleEvents:
+      typeof src.canToggleEvents === 'boolean'
+        ? src.canToggleEvents
+        : DEFAULT_ADMIN_PERMISSIONS.canToggleEvents,
+    canManageAnnouncements:
+      typeof src.canManageAnnouncements === 'boolean'
+        ? src.canManageAnnouncements
+        : DEFAULT_ADMIN_PERMISSIONS.canManageAnnouncements,
+    canManageInbox:
+      typeof src.canManageInbox === 'boolean'
+        ? src.canManageInbox
+        : DEFAULT_ADMIN_PERMISSIONS.canManageInbox,
+    allowedCategories,
+  };
+}
+
 export interface OrganizerRow {
   user_id: string;
   email: string;
@@ -225,6 +297,7 @@ export interface OrganizerRow {
   role: 'admin' | 'superadmin';
   disabled: boolean;
   token_version: number;
+  permissions?: OrganizerPermissions | null;
   invited_by: string | null;
   created_at: string;
   updated_at: string;
@@ -237,6 +310,7 @@ export function serializeOrganizer(row: OrganizerRow) {
     fullName: row.full_name,
     role: row.role,
     disabled: Boolean(row.disabled),
+    permissions: normalizeOrganizerPermissions(row.permissions, row.role),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

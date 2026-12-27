@@ -4,12 +4,33 @@ import { TurnstileWidget } from '../TurnstileWidget';
 
 export type PortalRole = 'admin' | 'superadmin';
 
+export interface OrganizerPermissions {
+  canViewRegistrations: boolean;
+  canExportCsv: boolean;
+  canEditAttendanceScore: boolean;
+  canToggleEvents: boolean;
+  canManageAnnouncements: boolean;
+  canManageInbox: boolean;
+  allowedCategories: string[];
+}
+
+export const DEFAULT_ADMIN_PERMISSIONS: OrganizerPermissions = {
+  canViewRegistrations: true,
+  canExportCsv: true,
+  canEditAttendanceScore: true,
+  canToggleEvents: true,
+  canManageAnnouncements: true,
+  canManageInbox: true,
+  allowedCategories: [],
+};
+
 export interface OrganizerProfile {
   userId: string;
   email: string;
   fullName: string;
   role: PortalRole;
   disabled?: boolean;
+  permissions?: OrganizerPermissions;
 }
 
 export interface AdminStatus {

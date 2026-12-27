@@ -1,9 +1,15 @@
 import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { OrganizerRow, supabaseAdmin } from './supabase.ts';
+import {
+  OrganizerPermissions,
+  OrganizerRow,
+  normalizeOrganizerPermissions,
+  supabaseAdmin,
+} from './supabase.ts';
 
 export type AuthRole = 'admin' | 'superadmin';
+export type OrganizerPermissionFlag = Exclude<keyof OrganizerPermissions, 'allowedCategories'>;
 
 export interface AuthenticatedOrganizer {
   userId: string;
@@ -11,6 +17,7 @@ export interface AuthenticatedOrganizer {
   fullName: string;
   role: AuthRole;
   tokenVersion: number;
+  permissions: OrganizerPermissions;
 }
 
 export interface TokenPayload {
@@ -165,7 +172,7 @@ async function authenticateOrganizerRequest(
 
   const { data: orgData, error } = await supabaseAdmin
     .from('organizers')
-    .select('user_id, email, full_name, role, disabled, token_version')
+    .select('*')
     .eq('user_id', payload.uid)
     .maybeSingle();
 
@@ -193,10 +200,38 @@ async function authenticateOrganizerRequest(
     fullName: org.full_name,
     role: org.role,
     tokenVersion: org.token_version,
+    permissions: normalizeOrganizerPermissions(org.permissions, org.role),
   };
   res.locals.organizer = authenticated;
   res.locals.adminRole = org.role;
   return authenticated;
+}
+
+export function hasOrganizerPermission(
+  actor: AuthenticatedOrganizer,
+  permission: OrganizerPermissionFlag
+): boolean {
+  if (actor.role === 'superadmin') return true;
+  return Boolean(actor.permissions[permission]);
+}
+
+export function isOrganizerCategoryAllowed(actor: AuthenticatedOrganizer, category: string): boolean {
+  if (actor.role === 'superadmin') return true;
+  if (actor.permissions.allowedCategories.length === 0) return true;
+  return actor.permissions.allowedCategories.includes(category);
+}
+
+export function requireOrganizerPermission(
+  res: Response,
+  actor: AuthenticatedOrganizer,
+  permission: OrganizerPermissionFlag,
+  message = 'You do not have access to this organizer operation.'
+): boolean {
+  if (!hasOrganizerPermission(actor, permission)) {
+    res.status(403).json({ error: message });
+    return false;
+  }
+  return true;
 }
 
 export async function requireAdmin(req: Request, res: Response, next: NextFunction) {

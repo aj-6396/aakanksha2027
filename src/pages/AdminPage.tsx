@@ -19,6 +19,7 @@ import { DEFAULT_SITE_SETTINGS, SiteSettings } from '../hooks/useSiteSettings';
 import {
   AdminAuthGate,
   AdminStatus,
+  DEFAULT_ADMIN_PERMISSIONS,
   OrganizerProfile,
   PortalRole,
 } from '../components/admin/AdminAuthGate';
@@ -93,56 +94,81 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
   }, []);
 
   const loadAllAdminData = useCallback(async () => {
-    if (!token) return;
+    if (!token || !organizerUser) return;
     setLoadingData(true);
     setDataError(null);
     const headers = { Authorization: `Bearer ${token}` };
+    const isSuper = organizerUser.role === 'superadmin';
+    const perms = organizerUser.permissions || DEFAULT_ADMIN_PERMISSIONS;
 
     try {
-      const requests: Promise<Response>[] = [
-        fetch('/api/admin/overview', { headers }),
-        fetch('/api/admin/events-with-registrations', { headers }),
-        fetch('/api/events'),
-        fetch('/api/admin/announcements', { headers }),
-        fetch('/api/admin/team', { headers }),
-        fetch('/api/admin/sponsors', { headers }),
-        fetch('/api/admin/contacts', { headers }),
-        fetch('/api/settings'),
-      ];
-      if (role === 'superadmin') {
-        requests.push(fetch('/api/superadmin/system', { headers }));
-      }
+      const ovPromise = fetch('/api/admin/overview', { headers });
+      const regPromise =
+        isSuper || perms.canViewRegistrations
+          ? fetch('/api/admin/events-with-registrations', { headers })
+          : Promise.resolve(null);
+      const evPromise = fetch('/api/events');
+      const annPromise =
+        isSuper || perms.canManageAnnouncements
+          ? fetch('/api/admin/announcements', { headers })
+          : Promise.resolve(null);
+      const teamPromise = isSuper ? fetch('/api/admin/team', { headers }) : Promise.resolve(null);
+      const spPromise = isSuper ? fetch('/api/admin/sponsors', { headers }) : Promise.resolve(null);
+      const inbPromise =
+        isSuper || perms.canManageInbox ? fetch('/api/admin/contacts', { headers }) : Promise.resolve(null);
+      const setPromise = fetch('/api/settings');
+      const sysPromise = isSuper ? fetch('/api/superadmin/system', { headers }) : Promise.resolve(null);
 
       const [ovRes, regRes, evRes, annRes, teamRes, spRes, inbRes, setRes, sysRes] =
-        await Promise.all(requests);
+        await Promise.all([
+          ovPromise,
+          regPromise,
+          evPromise,
+          annPromise,
+          teamPromise,
+          spPromise,
+          inbPromise,
+          setPromise,
+          sysPromise,
+        ]);
 
-      if ([ovRes, regRes, annRes, teamRes, spRes, inbRes].some((r) => r.status === 401)) {
+      if (
+        [ovRes, regRes, annRes, teamRes, spRes, inbRes, sysRes].some(
+          (r) => r && r.status === 401
+        )
+      ) {
         handleAuthExpired();
         return;
       }
 
       if (ovRes.ok) setOverview((await ovRes.json()) as AdminOverviewData);
-      if (regRes.ok) {
+      if (regRes && regRes.ok) {
         const d = (await regRes.json()) as { events: EventWithUsers[] };
         setEventsData(d.events || []);
       }
       if (evRes.ok) {
         const d = (await evRes.json()) as { events: EventWithCount[] };
-        setAllEvents(d.events || []);
+        const rawEvents = d.events || [];
+        const allowedCats = perms.allowedCategories || [];
+        setAllEvents(
+          isSuper || allowedCats.length === 0
+            ? rawEvents
+            : rawEvents.filter((ev) => allowedCats.includes(ev.category))
+        );
       }
-      if (annRes.ok) {
+      if (annRes && annRes.ok) {
         const d = (await annRes.json()) as { announcements: FestivalAnnouncement[] };
         setAnnouncements(d.announcements || []);
       }
-      if (teamRes.ok) {
+      if (teamRes && teamRes.ok) {
         const d = (await teamRes.json()) as { members: TeamMemberRecord[] };
         setTeamMembers(d.members || []);
       }
-      if (spRes.ok) {
+      if (spRes && spRes.ok) {
         const d = (await spRes.json()) as { sponsors: SponsorRecord[] };
         setSponsors(d.sponsors || []);
       }
-      if (inbRes.ok) {
+      if (inbRes && inbRes.ok) {
         const d = (await inbRes.json()) as { messages: ContactMessageRecord[] };
         setContacts(d.messages || []);
       }
@@ -158,7 +184,7 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
     } finally {
       setLoadingData(false);
     }
-  }, [token, role, handleAuthExpired]);
+  }, [token, organizerUser, handleAuthExpired]);
 
   useEffect(() => {
     if (token) {
@@ -182,20 +208,47 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
   }
 
   const isSuperadmin = role === 'superadmin';
+  const perms = organizerUser.permissions || DEFAULT_ADMIN_PERMISSIONS;
 
-  const tabs: { id: AdminTab; label: string; icon: typeof BarChart3; superOnly?: boolean }[] = [
-    { id: 'overview', label: 'Overview', icon: BarChart3 },
+  const tabs: {
+    id: AdminTab;
+    label: string;
+    icon: typeof BarChart3;
+    superOnly?: boolean;
+    allowed?: boolean;
+  }[] = [
+    { id: 'overview', label: 'Overview', icon: BarChart3, allowed: true },
     { id: 'site', label: 'Site Controls & Bulk Gates', icon: Globe, superOnly: true },
-    { id: 'registrations', label: 'Registrations & Scoring', icon: Users },
-    { id: 'events', label: isSuperadmin ? 'Events CMS' : 'Events & Toggle', icon: CalendarCog },
-    { id: 'announcements', label: 'Announcements', icon: Bell },
+    {
+      id: 'registrations',
+      label: 'Registrations & Scoring',
+      icon: Users,
+      allowed: perms.canViewRegistrations,
+    },
+    {
+      id: 'events',
+      label: isSuperadmin ? 'Events CMS' : 'Events & Toggle',
+      icon: CalendarCog,
+      allowed: perms.canToggleEvents,
+    },
+    {
+      id: 'announcements',
+      label: 'Announcements',
+      icon: Bell,
+      allowed: perms.canManageAnnouncements,
+    },
     { id: 'cms', label: 'Team & Sponsors', icon: UsersRound, superOnly: true },
-    { id: 'inbox', label: `Inbox (${overview?.unreadContacts ?? 0})`, icon: Inbox },
+    {
+      id: 'inbox',
+      label: `Inbox (${overview?.unreadContacts ?? 0})`,
+      icon: Inbox,
+      allowed: perms.canManageInbox,
+    },
     { id: 'security', label: 'Organizers & Audit', icon: ShieldCheck, superOnly: true },
-    { id: 'account', label: 'Account', icon: KeyRound },
+    { id: 'account', label: 'Account', icon: KeyRound, allowed: true },
   ];
 
-  const visibleTabs = tabs.filter((t) => !t.superOnly || isSuperadmin);
+  const visibleTabs = tabs.filter((t) => (t.superOnly ? isSuperadmin : isSuperadmin || t.allowed !== false));
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
@@ -215,6 +268,11 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
             </span>
             <span className="text-xs text-slate-400">
               {organizerUser.fullName || organizerUser.email} ({organizerUser.email})
+              {!isSuperadmin && perms.allowedCategories.length > 0 && (
+                <span className="ml-2 text-amber-300">
+                  · Wings: {perms.allowedCategories.join(', ')}
+                </span>
+              )}
             </span>
           </div>
           <h1 className="font-display text-3xl font-extrabold text-white mt-2">

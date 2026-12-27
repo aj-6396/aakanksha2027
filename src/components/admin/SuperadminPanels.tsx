@@ -17,7 +17,11 @@ import {
 } from 'lucide-react';
 import { EVENT_CATEGORIES } from '../../data/events';
 import { SiteSettings } from '../../hooks/useSiteSettings';
-import type { OrganizerProfile } from './AdminAuthGate';
+import {
+  DEFAULT_ADMIN_PERMISSIONS,
+  type OrganizerPermissions,
+  type OrganizerProfile,
+} from './AdminAuthGate';
 
 export interface SuperadminSystemData {
   counts: {
@@ -361,8 +365,98 @@ export function SuperadminSiteTab({
 }
 
 export interface OrganizerAccountRow extends OrganizerProfile {
+  permissions: OrganizerPermissions;
   createdAt: string;
   updatedAt: string;
+}
+
+const PERMISSION_FLAGS: { key: Exclude<keyof OrganizerPermissions, 'allowedCategories'>; label: string }[] = [
+  { key: 'canViewRegistrations', label: 'View Registrations' },
+  { key: 'canExportCsv', label: 'Export CSV' },
+  { key: 'canEditAttendanceScore', label: 'Attendance & Scores' },
+  { key: 'canToggleEvents', label: 'Open/Close Events' },
+  { key: 'canManageAnnouncements', label: 'Announcements' },
+  { key: 'canManageInbox', label: 'Contact Inbox' },
+];
+
+function PermissionEditorGrid({
+  value,
+  onChange,
+}: {
+  value: OrganizerPermissions;
+  onChange: (next: OrganizerPermissions) => void;
+}) {
+  const toggleFlag = (key: Exclude<keyof OrganizerPermissions, 'allowedCategories'>) => {
+    onChange({ ...value, [key]: !value[key] });
+  };
+
+  const toggleCategory = (cat: string) => {
+    const exists = value.allowedCategories.includes(cat);
+    const nextCats = exists
+      ? value.allowedCategories.filter((c) => c !== cat)
+      : [...value.allowedCategories, cat];
+    onChange({ ...value, allowedCategories: nextCats });
+  };
+
+  return (
+    <div className="space-y-3 p-3.5 rounded-xl bg-black/40 border border-white/10 text-xs">
+      <div className="space-y-1.5">
+        <p className="font-semibold text-slate-300">Feature Access Limits</p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {PERMISSION_FLAGS.map((flag) => (
+            <label
+              key={flag.key}
+              className="flex items-center gap-2 text-slate-200 cursor-pointer select-none"
+            >
+              <input
+                type="checkbox"
+                checked={Boolean(value[flag.key])}
+                onChange={() => toggleFlag(flag.key)}
+                className="h-3.5 w-3.5 rounded border-white/25 bg-black/40 text-amber-400"
+              />
+              <span>{flag.label}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-1.5 pt-2 border-t border-white/10">
+        <div className="flex items-center justify-between">
+          <p className="font-semibold text-slate-300">
+            Cultural Wing Limit ({value.allowedCategories.length === 0 ? 'All 6 Wings' : `${value.allowedCategories.length} Selected`})
+          </p>
+          {value.allowedCategories.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onChange({ ...value, allowedCategories: [] })}
+              className="text-[11px] text-amber-300 hover:underline"
+            >
+              Allow All Wings
+            </button>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {EVENT_CATEGORIES.map((cat) => {
+            const active = value.allowedCategories.includes(cat.name);
+            return (
+              <button
+                key={cat.name}
+                type="button"
+                onClick={() => toggleCategory(cat.name)}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
+                  active
+                    ? 'bg-amber-400 text-slate-950 border-amber-300 font-semibold'
+                    : 'bg-white/5 text-slate-300 border-white/15 hover:bg-white/10'
+                }`}
+              >
+                {cat.name}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export interface AuditLogEntry {
@@ -520,12 +614,22 @@ export function SuperadminSecurityTab({
   systemData: SuperadminSystemData | null;
 }) {
   const [organizers, setOrganizers] = useState<OrganizerAccountRow[]>([]);
-  const [inviteName, setInviteName] = useState('');
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<'admin' | 'superadmin'>('admin');
-  const [inviting, setInviting] = useState(false);
+  const [createMode, setCreateMode] = useState<'direct' | 'invite'>('direct');
+  const [newName, setNewName] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [newRole, setNewRole] = useState<'admin' | 'superadmin'>('admin');
+  const [newPermissions, setNewPermissions] = useState<OrganizerPermissions>({
+    ...DEFAULT_ADMIN_PERMISSIONS,
+  });
+  const [creating, setCreating] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [updatingOrgId, setUpdatingOrgId] = useState<string | null>(null);
+
+  const [editingPermsId, setEditingPermsId] = useState<string | null>(null);
+  const [draftPerms, setDraftPerms] = useState<OrganizerPermissions>({ ...DEFAULT_ADMIN_PERMISSIONS });
+  const [resetPwUserId, setResetPwUserId] = useState<string | null>(null);
+  const [draftResetPw, setDraftResetPw] = useState('');
 
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [logPage, setLogPage] = useState(1);
@@ -566,37 +670,68 @@ export function SuperadminSecurityTab({
     loadSecurityData(logPage);
   }, [loadSecurityData, logPage]);
 
-  const handleInvite = async (e: FormEvent) => {
+  const handleAddOrganizer = async (e: FormEvent) => {
     e.preventDefault();
     onError(null);
     setActionMsg(null);
-    setInviting(true);
+    if (createMode === 'direct' && newPassword.trim().length < 10) {
+      onError('Password must be at least 10 characters.');
+      return;
+    }
+
+    setCreating(true);
     try {
-      const res = await fetch('/api/superadmin/organizers/invite', {
+      const endpoint =
+        createMode === 'direct' ? '/api/superadmin/organizers' : '/api/superadmin/organizers/invite';
+      const payload =
+        createMode === 'direct'
+          ? {
+              fullName: newName,
+              email: newEmail,
+              password: newPassword,
+              role: newRole,
+              permissions: newPermissions,
+            }
+          : {
+              fullName: newName,
+              email: newEmail,
+              role: newRole,
+              permissions: newPermissions,
+            };
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ fullName: inviteName, email: inviteEmail, role: inviteRole }),
+        body: JSON.stringify(payload),
       });
       if (res.status === 401) return onAuthExpired();
       const data = (await res.json()) as { message?: string; error?: string };
-      if (!res.ok) return onError(data.error || 'Could not send organizer invite.');
-      setInviteName('');
-      setInviteEmail('');
-      setInviteRole('admin');
-      setActionMsg(data.message || 'Organizer invitation sent.');
+      if (!res.ok) return onError(data.error || 'Could not create organizer account.');
+      setNewName('');
+      setNewEmail('');
+      setNewPassword('');
+      setNewRole('admin');
+      setNewPermissions({ ...DEFAULT_ADMIN_PERMISSIONS });
+      setActionMsg(data.message || 'Organizer account created.');
       await loadSecurityData(logPage);
       onRefresh();
     } finally {
-      setInviting(false);
+      setCreating(false);
     }
   };
 
   const handleOrganizerUpdate = async (
     userId: string,
-    patch: { disabled?: boolean; role?: 'admin' | 'superadmin' }
+    patch: {
+      disabled?: boolean;
+      role?: 'admin' | 'superadmin';
+      permissions?: OrganizerPermissions;
+      newPassword?: string;
+    },
+    successNote = 'Organizer updated and active sessions refreshed.'
   ) => {
     onError(null);
     setActionMsg(null);
@@ -613,7 +748,10 @@ export function SuperadminSecurityTab({
       if (res.status === 401) return onAuthExpired();
       const data = (await res.json()) as { organizer?: OrganizerAccountRow; error?: string };
       if (!res.ok) return onError(data.error || 'Could not update organizer.');
-      setActionMsg('Organizer permissions updated and active sessions refreshed.');
+      setActionMsg(successNote);
+      setEditingPermsId(null);
+      setResetPwUserId(null);
+      setDraftResetPw('');
       await loadSecurityData(logPage);
     } finally {
       setUpdatingOrgId(null);
@@ -662,20 +800,46 @@ export function SuperadminSecurityTab({
           </div>
         </div>
 
-        {/* Invite Organizer */}
+        {/* Add / Invite Organizer */}
         <form
-          onSubmit={handleInvite}
+          onSubmit={handleAddOrganizer}
           className="stage-glass rounded-2xl border border-amber-400/25 p-6 space-y-4"
         >
-          <div className="space-y-1">
-            <p className="text-xs font-semibold text-amber-400 uppercase tracking-wider inline-flex items-center gap-1.5">
-              <UserPlus className="w-3.5 h-3.5" /> Individual Organizer Accounts
-            </p>
-            <h2 className="font-display text-xl font-bold text-white">Invite Organizer</h2>
-            <p className="text-xs text-slate-400">
-              Send a Supabase invite link so the coordinator sets their own password. Requires custom SMTP in Supabase Auth settings.
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-amber-400 uppercase tracking-wider inline-flex items-center gap-1.5">
+                <UserPlus className="w-3.5 h-3.5" /> Organizer Provisioning
+              </p>
+              <h2 className="font-display text-xl font-bold text-white">Add Organizer Account</h2>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1 p-1 bg-black/40 border border-white/10 rounded-xl text-xs">
+              <button
+                type="button"
+                onClick={() => setCreateMode('direct')}
+                className={`px-3 py-1.5 rounded-lg font-semibold ${
+                  createMode === 'direct' ? 'bg-amber-400 text-slate-950' : 'text-slate-300'
+                }`}
+              >
+                Create Direct
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreateMode('invite')}
+                className={`px-3 py-1.5 rounded-lg font-semibold ${
+                  createMode === 'invite' ? 'bg-amber-400 text-slate-950' : 'text-slate-300'
+                }`}
+              >
+                Email Invite
+              </button>
+            </div>
           </div>
+
+          <p className="text-xs text-slate-400">
+            {createMode === 'direct'
+              ? 'Creates the coordinator account immediately with a password and custom access limits (no SMTP required).'
+              : 'Sends a Supabase email invite link so the organizer sets their own password (requires Custom SMTP in Supabase).'}
+          </p>
 
           {actionMsg && (
             <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-xs text-emerald-200 flex items-center gap-2">
@@ -693,8 +857,8 @@ export function SuperadminSecurityTab({
                 id="inv-name"
                 type="text"
                 required
-                value={inviteName}
-                onChange={(e) => setInviteName(e.target.value)}
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
                 placeholder="e.g., Rohan Raj"
                 className={inputClass}
               />
@@ -706,44 +870,66 @@ export function SuperadminSecurityTab({
               </label>
               <select
                 id="inv-role"
-                value={inviteRole}
-                onChange={(e) => setInviteRole(e.target.value as 'admin' | 'superadmin')}
+                value={newRole}
+                onChange={(e) => setNewRole(e.target.value as 'admin' | 'superadmin')}
                 className="w-full px-3.5 py-2.5 text-sm bg-[#0D0E1B] border border-white/15 rounded-xl text-white"
               >
-                <option value="admin">Admin (Coordinator)</option>
+                <option value="admin">Admin (Scoped Coordinator)</option>
                 <option value="superadmin">Superadmin (Full Access)</option>
               </select>
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label htmlFor="inv-email" className="block text-xs font-semibold text-slate-300">
-              Organizer Email *
-            </label>
-            <input
-              id="inv-email"
-              type="email"
-              required
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              placeholder="coordinator@bhu.ac.in"
-              className={inputClass}
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className={`space-y-1 ${createMode === 'invite' ? 'sm:col-span-2' : ''}`}>
+              <label htmlFor="inv-email" className="block text-xs font-semibold text-slate-300">
+                Organizer Email *
+              </label>
+              <input
+                id="inv-email"
+                type="email"
+                required
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="coordinator@bhu.ac.in"
+                className={inputClass}
+              />
+            </div>
+
+            {createMode === 'direct' && (
+              <div className="space-y-1">
+                <label htmlFor="inv-pass" className="block text-xs font-semibold text-slate-300">
+                  Initial Password (min 10 chars) *
+                </label>
+                <input
+                  id="inv-pass"
+                  type="password"
+                  required
+                  minLength={10}
+                  maxLength={128}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Strong password"
+                  className={inputClass}
+                />
+              </div>
+            )}
           </div>
 
-          <div className="p-3 rounded-xl bg-amber-400/5 border border-amber-400/20 text-[11px] text-amber-200 flex items-start gap-2">
-            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
-            <span>
-              Disabling an organizer or changing their role immediately terminates their active sessions.
-            </span>
-          </div>
+          {newRole === 'admin' && (
+            <PermissionEditorGrid value={newPermissions} onChange={setNewPermissions} />
+          )}
 
           <button
             type="submit"
-            disabled={inviting}
+            disabled={creating}
             className="w-full py-2.5 text-sm font-semibold text-slate-950 bg-gradient-to-r from-amber-400 to-yellow-300 rounded-xl hover:brightness-105 disabled:opacity-60"
           >
-            {inviting ? 'Sending Supabase Invite...' : 'Send Invite Email'}
+            {creating
+              ? 'Saving Organizer...'
+              : createMode === 'direct'
+              ? 'Create Organizer Account'
+              : 'Send Invite Email'}
           </button>
         </form>
       </div>
@@ -763,72 +949,170 @@ export function SuperadminSecurityTab({
           </button>
         </div>
 
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           {organizers.map((org) => {
             const isSelf = org.userId === currentUserId;
             const busy = updatingOrgId === org.userId;
+            const orgPerms = org.permissions || DEFAULT_ADMIN_PERMISSIONS;
+            const enabledCount = PERMISSION_FLAGS.filter((f) => Boolean(orgPerms[f.key])).length;
+            const wingsLabel =
+              orgPerms.allowedCategories.length === 0
+                ? 'All Wings'
+                : orgPerms.allowedCategories.join(', ');
+            const isEditingPerms = editingPermsId === org.userId;
+            const isResettingPw = resetPwUserId === org.userId;
+
             return (
               <div
                 key={org.userId}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-[#0D0E1B] border border-white/10"
+                className="p-4 rounded-xl bg-[#0D0E1B] border border-white/10 space-y-3"
               >
-                <div className="space-y-0.5 min-w-0">
-                  <p className="text-sm font-semibold text-white truncate">
-                    {org.fullName || org.email}{' '}
-                    {isSelf && <span className="text-[11px] text-amber-300 font-normal">(You)</span>}
-                  </p>
-                  <p className="text-xs text-slate-400 truncate">{org.email}</p>
-                </div>
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-sm font-semibold text-white truncate">
+                      {org.fullName || org.email}{' '}
+                      {isSelf && <span className="text-[11px] text-amber-300 font-normal">(You)</span>}
+                    </p>
+                    <p className="text-xs text-slate-400 truncate">{org.email}</p>
+                    <p className="text-[11px] text-slate-400">
+                      {org.role === 'superadmin'
+                        ? 'Full Superadmin Access'
+                        : `Limits: ${enabledCount}/${PERMISSION_FLAGS.length} tools · ${wingsLabel}`}
+                    </p>
+                  </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
-                      org.disabled
-                        ? 'bg-rose-500/15 text-rose-300 border-rose-400/30'
-                        : 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30'
-                    }`}
-                  >
-                    {org.disabled ? 'Disabled' : 'Active'}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                        org.disabled
+                          ? 'bg-rose-500/15 text-rose-300 border-rose-400/30'
+                          : 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30'
+                      }`}
+                    >
+                      {org.disabled ? 'Disabled' : 'Active'}
+                    </span>
 
-                  <select
-                    aria-label={`Role for ${org.email}`}
-                    disabled={isSelf || busy}
-                    value={org.role}
-                    onChange={(e) =>
-                      handleOrganizerUpdate(org.userId, {
-                        role: e.target.value as 'admin' | 'superadmin',
-                      })
-                    }
-                    className="px-2.5 py-1.5 text-xs bg-black/50 border border-white/15 rounded-lg text-white disabled:opacity-50"
-                  >
-                    <option value="admin">admin</option>
-                    <option value="superadmin">superadmin</option>
-                  </select>
+                    <select
+                      aria-label={`Role for ${org.email}`}
+                      disabled={isSelf || busy}
+                      value={org.role}
+                      onChange={(e) =>
+                        handleOrganizerUpdate(org.userId, {
+                          role: e.target.value as 'admin' | 'superadmin',
+                        })
+                      }
+                      className="px-2.5 py-1.5 text-xs bg-black/50 border border-white/15 rounded-lg text-white disabled:opacity-50"
+                    >
+                      <option value="admin">admin</option>
+                      <option value="superadmin">superadmin</option>
+                    </select>
 
-                  <button
-                    type="button"
-                    disabled={isSelf || busy}
-                    onClick={() =>
-                      handleOrganizerUpdate(org.userId, { disabled: !org.disabled })
-                    }
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors disabled:opacity-40 ${
-                      org.disabled
-                        ? 'text-emerald-200 bg-emerald-500/15 border-emerald-400/35 hover:bg-emerald-500/25'
-                        : 'text-rose-200 bg-rose-500/15 border-rose-400/35 hover:bg-rose-500/25'
-                    }`}
-                  >
-                    {org.disabled ? (
-                      <>
-                        <UserCheck className="w-3.5 h-3.5" /> Re-enable
-                      </>
-                    ) : (
-                      <>
-                        <UserX className="w-3.5 h-3.5" /> Disable
-                      </>
+                    {org.role === 'admin' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setResetPwUserId(null);
+                          if (isEditingPerms) {
+                            setEditingPermsId(null);
+                          } else {
+                            setDraftPerms({ ...orgPerms });
+                            setEditingPermsId(org.userId);
+                          }
+                        }}
+                        className="px-2.5 py-1.5 text-xs font-semibold text-amber-200 bg-amber-400/10 border border-amber-400/30 rounded-lg hover:bg-amber-400/20"
+                      >
+                        {isEditingPerms ? 'Close Limits' : 'Access Limits'}
+                      </button>
                     )}
-                  </button>
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setEditingPermsId(null);
+                        setDraftResetPw('');
+                        setResetPwUserId(isResettingPw ? null : org.userId);
+                      }}
+                      className="px-2.5 py-1.5 text-xs font-semibold text-slate-200 bg-white/5 border border-white/15 rounded-lg hover:bg-white/10"
+                    >
+                      {isResettingPw ? 'Cancel Reset' : 'Set Password'}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSelf || busy}
+                      onClick={() =>
+                        handleOrganizerUpdate(org.userId, { disabled: !org.disabled })
+                      }
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors disabled:opacity-40 ${
+                        org.disabled
+                          ? 'text-emerald-200 bg-emerald-500/15 border-emerald-400/35 hover:bg-emerald-500/25'
+                          : 'text-rose-200 bg-rose-500/15 border-rose-400/35 hover:bg-rose-500/25'
+                      }`}
+                    >
+                      {org.disabled ? (
+                        <>
+                          <UserCheck className="w-3.5 h-3.5" /> Re-enable
+                        </>
+                      ) : (
+                        <>
+                          <UserX className="w-3.5 h-3.5" /> Disable
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
+
+                {isEditingPerms && org.role === 'admin' && (
+                  <div className="space-y-2.5 pt-2 border-t border-white/10">
+                    <PermissionEditorGrid value={draftPerms} onChange={setDraftPerms} />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          handleOrganizerUpdate(
+                            org.userId,
+                            { permissions: draftPerms },
+                            `Access limits updated for ${org.email}. Active sessions refreshed.`
+                          )
+                        }
+                        className="px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-400 rounded-lg hover:bg-amber-300 disabled:opacity-50"
+                      >
+                        {busy ? 'Saving...' : 'Save Access Limits'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {isResettingPw && (
+                  <div className="pt-2 border-t border-white/10 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <input
+                      type="password"
+                      minLength={10}
+                      maxLength={128}
+                      value={draftResetPw}
+                      onChange={(e) => setDraftResetPw(e.target.value)}
+                      placeholder="Enter new password (min 10 characters)"
+                      className={`flex-1 ${inputClass}`}
+                    />
+                    <button
+                      type="button"
+                      disabled={busy || draftResetPw.trim().length < 10}
+                      onClick={() =>
+                        handleOrganizerUpdate(
+                          org.userId,
+                          { newPassword: draftResetPw.trim() },
+                          `Password updated for ${org.email} and active sessions ended.`
+                        )
+                      }
+                      className="px-4 py-2.5 text-xs font-semibold text-slate-950 bg-amber-400 rounded-xl hover:bg-amber-300 disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {busy ? 'Updating...' : 'Save Password & End Sessions'}
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}

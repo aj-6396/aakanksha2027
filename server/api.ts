@@ -13,6 +13,7 @@ import {
   TeamRow,
   VALID_CATEGORIES,
   asStringArray,
+  normalizeOrganizerPermissions,
   queryRegistrations,
   serializeAnnouncement,
   serializeEvent,
@@ -31,8 +32,11 @@ import {
   checkDbRateLimit,
   extractClientIp,
   getSessionSecret,
+  hasOrganizerPermission,
+  isOrganizerCategoryAllowed,
   isProductionEnv,
   requireAdmin,
+  requireOrganizerPermission,
   requireSuperadmin,
   signOrganizerToken,
 } from './auth.ts';
@@ -562,6 +566,7 @@ export function createApiApp() {
         fullName: org.full_name,
         role: org.role,
         tokenVersion: org.token_version,
+        permissions: normalizeOrganizerPermissions(org.permissions, org.role),
       },
       action: 'organizer.login',
       targetType: 'organizer',
@@ -639,6 +644,7 @@ export function createApiApp() {
         fullName: org.full_name,
         role: org.role,
         tokenVersion: org.token_version + 1,
+        permissions: normalizeOrganizerPermissions(org.permissions, org.role),
       },
       action: 'organizer.accepted_invite',
       targetType: 'organizer',
@@ -712,22 +718,32 @@ export function createApiApp() {
 
   app.get('/api/admin/overview', requireAdmin, async (_req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
+    const actor = getActor(res);
+    const canViewRegs = hasOrganizerPermission(actor, 'canViewRegistrations');
 
     try {
       const [regsRes, eventsRes, contactsRes, annRes] = await Promise.all([
-        supabaseAdmin.from('registrations').select('category, department, attendance, score'),
-        supabaseAdmin.from('events').select('registration_open'),
-        supabaseAdmin.from('contact_messages').select('id', { count: 'exact', head: true }).eq('status', 'Unread'),
-        supabaseAdmin.from('announcements').select('id', { count: 'exact', head: true }).eq('published', true),
+        canViewRegs
+          ? supabaseAdmin.from('registrations').select('category, department, attendance, score')
+          : Promise.resolve({ data: [] }),
+        supabaseAdmin.from('events').select('category, registration_open'),
+        hasOrganizerPermission(actor, 'canManageInbox')
+          ? supabaseAdmin.from('contact_messages').select('id', { count: 'exact', head: true }).eq('status', 'Unread')
+          : Promise.resolve({ count: 0 }),
+        hasOrganizerPermission(actor, 'canManageAnnouncements')
+          ? supabaseAdmin.from('announcements').select('id', { count: 'exact', head: true }).eq('published', true)
+          : Promise.resolve({ count: 0 }),
       ]);
 
-      const regs = (regsRes.data || []) as {
+      const regs = ((regsRes.data || []) as {
         category: string;
         department: string;
         attendance: string;
         score: string;
-      }[];
-      const events = (eventsRes.data || []) as { registration_open: boolean }[];
+      }[]).filter((r) => isOrganizerCategoryAllowed(actor, r.category));
+      const events = ((eventsRes.data || []) as { category: string; registration_open: boolean }[]).filter(
+        (e) => isOrganizerCategoryAllowed(actor, e.category)
+      );
 
       let presentCount = 0;
       let absentCount = 0;
@@ -776,6 +792,10 @@ export function createApiApp() {
 
   app.get('/api/admin/events-with-registrations', requireAdmin, async (_req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
+    const actor = getActor(res);
+    if (!requireOrganizerPermission(res, actor, 'canViewRegistrations', 'You do not have permission to view participant registrations.')) {
+      return;
+    }
 
     try {
       const [eventsRes, allRegs] = await Promise.all([
@@ -788,7 +808,9 @@ export function createApiApp() {
       ]);
 
       if (eventsRes.error) throw eventsRes.error;
-      const serializedRegs = allRegs.map(serializeRegistration);
+      const serializedRegs = allRegs
+        .filter((r) => isOrganizerCategoryAllowed(actor, r.category))
+        .map(serializeRegistration);
       const bySlug = new Map<string, ReturnType<typeof serializeRegistration>[]>();
 
       for (const row of serializedRegs) {
@@ -797,13 +819,15 @@ export function createApiApp() {
         bySlug.set(row.eventSlug, list);
       }
 
-      const events = ((eventsRes.data || []) as EventRow[]).map((evRow) => {
-        const users = bySlug.get(evRow.slug) || [];
-        return {
-          ...serializeEvent(evRow, users.length),
-          users,
-        };
-      });
+      const events = ((eventsRes.data || []) as EventRow[])
+        .filter((evRow) => isOrganizerCategoryAllowed(actor, evRow.category))
+        .map((evRow) => {
+          const users = bySlug.get(evRow.slug) || [];
+          return {
+            ...serializeEvent(evRow, users.length),
+            users,
+          };
+        });
 
       res.setHeader('Cache-Control', 'no-store');
       return res.json({
@@ -817,6 +841,10 @@ export function createApiApp() {
 
   app.get('/api/admin/registrations', requireAdmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
+    const actor = getActor(res);
+    if (!requireOrganizerPermission(res, actor, 'canViewRegistrations', 'You do not have permission to view participant registrations.')) {
+      return;
+    }
 
     const eventSlug = cleanText(req.query.eventSlug, 64);
     const category = cleanText(req.query.category, 40);
@@ -825,9 +853,14 @@ export function createApiApp() {
     if (category && category !== 'all' && !VALID_CATEGORIES.has(category)) {
       return res.status(400).json({ error: 'Invalid category selected.' });
     }
+    if (category && category !== 'all' && !isOrganizerCategoryAllowed(actor, category)) {
+      return res.status(403).json({ error: `Your account does not have access to ${category} registrations.` });
+    }
 
     try {
-      const rows = await queryRegistrations(supabaseAdmin, { eventSlug, category, search });
+      const rows = (await queryRegistrations(supabaseAdmin, { eventSlug, category, search })).filter(
+        (r) => isOrganizerCategoryAllowed(actor, r.category)
+      );
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ registrations: rows.map(serializeRegistration) });
     } catch {
@@ -837,6 +870,10 @@ export function createApiApp() {
 
   app.get('/api/admin/registrations.csv', requireAdmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
+    const actor = getActor(res);
+    if (!requireOrganizerPermission(res, actor, 'canExportCsv', 'You do not have permission to export registration CSV files.')) {
+      return;
+    }
 
     const eventSlug = cleanText(req.query.eventSlug, 64);
     const category = cleanText(req.query.category, 40);
@@ -845,6 +882,9 @@ export function createApiApp() {
 
     if (category && category !== 'all' && !VALID_CATEGORIES.has(category)) {
       return res.status(400).json({ error: 'Invalid category selected for CSV export.' });
+    }
+    if (category && category !== 'all' && !isOrganizerCategoryAllowed(actor, category)) {
+      return res.status(403).json({ error: `Your account does not have export access to ${category}.` });
     }
 
     let selectedColumns = EXPORT_COLUMNS;
@@ -863,10 +903,11 @@ export function createApiApp() {
     }
 
     try {
-      const [eventsRes, rows] = await Promise.all([
+      const [eventsRes, rawRows] = await Promise.all([
         supabaseAdmin.from('events').select('slug, code'),
         queryRegistrations(supabaseAdmin, { eventSlug, category, search }),
       ]);
+      const rows = rawRows.filter((r) => isOrganizerCategoryAllowed(actor, r.category));
 
       const eventCodeMap = new Map(
         ((eventsRes.data || []) as { slug: string; code: string }[]).map((e) => [e.slug, e.code])
@@ -915,6 +956,10 @@ export function createApiApp() {
 
   app.patch('/api/admin/registrations/:id', requireAdmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
+    const actor = getActor(res);
+    if (!requireOrganizerPermission(res, actor, 'canEditAttendanceScore', 'You do not have permission to update attendance or scores.')) {
+      return;
+    }
 
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
@@ -929,6 +974,11 @@ export function createApiApp() {
     const existing = existingData as RegistrationRow | null;
     if (!existing) {
       return res.status(404).json({ error: 'Registration record not found.' });
+    }
+    if (!isOrganizerCategoryAllowed(actor, existing.category)) {
+      return res.status(403).json({
+        error: `Your account is not permitted to modify ${existing.category} registrations.`,
+      });
     }
 
     const body = req.body as Record<string, unknown>;
@@ -1124,6 +1174,10 @@ export function createApiApp() {
 
   app.patch('/api/admin/events/:slug', requireAdmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
+    const actor = getActor(res);
+    if (!requireOrganizerPermission(res, actor, 'canToggleEvents', 'You do not have permission to modify event gates or details.')) {
+      return;
+    }
 
     const slug = cleanText(req.params.slug, 64);
     const { data: existingData } = await supabaseAdmin
@@ -1134,6 +1188,11 @@ export function createApiApp() {
     const existing = existingData as EventRow | null;
     if (!existing) {
       return res.status(404).json({ error: 'Event not found.' });
+    }
+    if (!isOrganizerCategoryAllowed(actor, existing.category)) {
+      return res.status(403).json({
+        error: `Your account is not permitted to modify ${existing.category} events.`,
+      });
     }
 
     const body = req.body as Record<string, unknown>;
@@ -1239,6 +1298,10 @@ export function createApiApp() {
 
   app.get('/api/admin/announcements', requireAdmin, async (_req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
+    const actor = getActor(res);
+    if (!requireOrganizerPermission(res, actor, 'canManageAnnouncements', 'You do not have permission to access announcements.')) {
+      return;
+    }
 
     const { data, error } = await supabaseAdmin
       .from('announcements')
@@ -1255,6 +1318,10 @@ export function createApiApp() {
 
   app.post('/api/admin/announcements', requireAdmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
+    const actor = getActor(res);
+    if (!requireOrganizerPermission(res, actor, 'canManageAnnouncements', 'You do not have permission to publish announcements.')) {
+      return;
+    }
 
     const body = req.body as Record<string, unknown>;
     const title = cleanText(body.title, 160);
@@ -1291,6 +1358,10 @@ export function createApiApp() {
 
   app.patch('/api/admin/announcements/:id', requireAdmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
+    const actor = getActor(res);
+    if (!requireOrganizerPermission(res, actor, 'canManageAnnouncements', 'You do not have permission to update announcements.')) {
+      return;
+    }
 
     const id = Number(req.params.id);
     const { data: existingData } = await supabaseAdmin
@@ -1630,6 +1701,10 @@ export function createApiApp() {
 
   app.get('/api/admin/contacts', requireAdmin, async (_req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
+    const actor = getActor(res);
+    if (!requireOrganizerPermission(res, actor, 'canManageInbox', 'You do not have permission to read contact inquiries.')) {
+      return;
+    }
 
     const { data, error } = await supabaseAdmin
       .from('contact_messages')
@@ -1662,6 +1737,10 @@ export function createApiApp() {
 
   app.patch('/api/admin/contacts/:id', requireAdmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
+    const actor = getActor(res);
+    if (!requireOrganizerPermission(res, actor, 'canManageInbox', 'You do not have permission to update contact inquiries.')) {
+      return;
+    }
 
     const id = Number(req.params.id);
     const body = req.body as Record<string, unknown>;
@@ -1846,7 +1925,7 @@ export function createApiApp() {
 
     const { data, error } = await supabaseAdmin
       .from('organizers')
-      .select('user_id, email, full_name, role, disabled, token_version, invited_by, created_at, updated_at')
+      .select('*')
       .order('created_at', { ascending: true });
 
     if (error) {
@@ -1854,6 +1933,90 @@ export function createApiApp() {
     }
     res.setHeader('Cache-Control', 'no-store');
     return res.json({ organizers: ((data || []) as OrganizerRow[]).map(serializeOrganizer) });
+  });
+
+  app.post('/api/superadmin/organizers', requireSuperadmin, async (req, res) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+
+    const actor = getActor(res);
+    const body = req.body as Record<string, unknown>;
+    const email = cleanText(body.email, 120).toLowerCase();
+    const fullName = cleanText(body.fullName, 100);
+    const password = typeof body.password === 'string' ? body.password.trim() : '';
+    const role: AuthRole = body.role === 'superadmin' ? 'superadmin' : 'admin';
+    const permissions = normalizeOrganizerPermissions(body.permissions, role);
+
+    if (!EMAIL_RE.test(email) || fullName.length < 2) {
+      return res.status(400).json({
+        error: 'Provide a valid organizer email address and full name (min 2 characters).',
+      });
+    }
+    if (password.length < 10 || password.length > 128) {
+      return res.status(400).json({
+        error: 'Password must be between 10 and 128 characters.',
+      });
+    }
+
+    const { data: existingOrg } = await supabaseAdmin
+      .from('organizers')
+      .select('user_id')
+      .eq('email', email)
+      .maybeSingle();
+
+    if (existingOrg) {
+      return res.status(409).json({
+        error: 'An organizer account with this email already exists.',
+      });
+    }
+
+    const { data: createdAuth, error: createErr } = await supabaseAdmin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { full_name: fullName, role },
+    });
+
+    if (createErr || !createdAuth?.user) {
+      return res.status(500).json({
+        error: createErr?.message || 'Unable to create organizer account in Supabase Auth.',
+      });
+    }
+
+    const now = new Date().toISOString();
+    const { data: createdOrg, error: insertErr } = await supabaseAdmin
+      .from('organizers')
+      .upsert({
+        user_id: createdAuth.user.id,
+        email,
+        full_name: fullName,
+        role,
+        disabled: false,
+        token_version: 1,
+        permissions,
+        invited_by: actor.userId,
+        created_at: now,
+        updated_at: now,
+      })
+      .select('*')
+      .single();
+
+    if (insertErr || !createdOrg) {
+      return res.status(500).json({ error: 'Auth user created, but failed to save organizer profile.' });
+    }
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor,
+      action: 'organizer.create',
+      targetType: 'organizer',
+      targetId: createdAuth.user.id,
+      details: { email, fullName, role, permissions },
+    });
+
+    return res.status(201).json({
+      organizer: serializeOrganizer(createdOrg as OrganizerRow),
+      message: `Organizer ${fullName} (${email}) created with immediate access.`,
+    });
   });
 
   app.post('/api/superadmin/organizers/invite', requireSuperadmin, async (req, res) => {
@@ -1864,6 +2027,7 @@ export function createApiApp() {
     const email = cleanText(body.email, 120).toLowerCase();
     const fullName = cleanText(body.fullName, 100);
     const role: AuthRole = body.role === 'superadmin' ? 'superadmin' : 'admin';
+    const permissions = normalizeOrganizerPermissions(body.permissions, role);
 
     if (!EMAIL_RE.test(email) || fullName.length < 2) {
       return res.status(400).json({
@@ -1913,6 +2077,7 @@ export function createApiApp() {
         role,
         disabled: false,
         token_version: 1,
+        permissions,
         invited_by: actor.userId,
         created_at: now,
         updated_at: now,
@@ -1930,7 +2095,7 @@ export function createApiApp() {
       action: 'organizer.invite',
       targetType: 'organizer',
       targetId: inviteData.user.id,
-      details: { email, fullName, role },
+      details: { email, fullName, role, permissions },
     });
 
     return res.status(201).json({
@@ -1961,6 +2126,23 @@ export function createApiApp() {
       typeof body.disabled === 'boolean' ? body.disabled : Boolean(existing.disabled);
     const nextRole: AuthRole =
       body.role === 'superadmin' || body.role === 'admin' ? body.role : existing.role;
+    const nextPermissions =
+      body.permissions !== undefined
+        ? normalizeOrganizerPermissions(body.permissions, nextRole)
+        : normalizeOrganizerPermissions(existing.permissions, nextRole);
+
+    let hasPasswordReset = false;
+    let newPassword = '';
+    if (body.newPassword !== undefined && body.newPassword !== '') {
+      if (typeof body.newPassword !== 'string') {
+        return res.status(400).json({ error: 'Password must be a string.' });
+      }
+      newPassword = body.newPassword.trim();
+      if (newPassword.length < 10 || newPassword.length > 128) {
+        return res.status(400).json({ error: 'New password must be between 10 and 128 characters.' });
+      }
+      hasPasswordReset = true;
+    }
 
     if (userId === actor.userId && nextDisabled) {
       return res.status(400).json({ error: 'You cannot disable your own active superadmin account.' });
@@ -1969,12 +2151,23 @@ export function createApiApp() {
       return res.status(400).json({ error: 'You cannot demote your own superadmin role.' });
     }
 
+    if (hasPasswordReset) {
+      const { error: pwErr } = await supabaseAdmin.auth.admin.updateUserById(userId, {
+        password: newPassword,
+        email_confirm: true,
+      });
+      if (pwErr) {
+        return res.status(500).json({ error: pwErr.message || 'Unable to update organizer password.' });
+      }
+    }
+
     const nextTokenVersion = existing.token_version + 1;
     const { data: updated, error: updateErr } = await supabaseAdmin
       .from('organizers')
       .update({
         disabled: nextDisabled,
         role: nextRole,
+        permissions: nextPermissions,
         token_version: nextTokenVersion,
         updated_at: new Date().toISOString(),
       })
@@ -1989,7 +2182,7 @@ export function createApiApp() {
     await supabaseAdmin.auth.admin.updateUserById(userId, {
       ban_duration: nextDisabled ? '876000h' : 'none',
     });
-    if (nextDisabled || nextRole !== existing.role) {
+    if (nextDisabled || nextRole !== existing.role || hasPasswordReset || body.permissions !== undefined) {
       await supabaseAdmin.auth.admin.signOut(userId);
     }
 
@@ -2003,6 +2196,8 @@ export function createApiApp() {
         email: existing.email,
         disabled: nextDisabled,
         role: nextRole,
+        permissions: nextPermissions,
+        passwordReset: hasPasswordReset,
         previousDisabled: Boolean(existing.disabled),
         previousRole: existing.role,
       },

@@ -283,6 +283,17 @@ vi.mock('../server/supabase.ts', async () => {
         return { data: { user: { id: org.user_id, email: org.email } }, error: null };
       },
       admin: {
+        createUser: async ({
+          email,
+          password,
+        }: {
+          email: string;
+          password: string;
+        }) => {
+          const userId = `uid-created-${mockState.passwords.size + 1}`;
+          mockState.passwords.set(email.toLowerCase(), password);
+          return { data: { user: { id: userId, email: email.toLowerCase() } }, error: null };
+        },
         inviteUserByEmail: async (email: string, opts?: { redirectTo?: string }) => {
           const userId = `uid-invited-${mockState.invitedEmails.length + 1}`;
           mockState.invitedEmails.push({ email, redirectTo: opts?.redirectTo });
@@ -894,5 +905,127 @@ describe('Phase 1 Security & Access Controls', () => {
     ).find((m) => m.name === 'Hidden Phone Coordinator');
     expect(adminHidden?.phone).toBe('9876500001');
     expect(adminHidden?.showPhone).toBe(false);
+  });
+
+  it('allows superadmin to directly create admins, scope their access limits/wings, and reset their passwords', async () => {
+    const app = createApiApp();
+
+    const superLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
+      body: {
+        email: 'super@bhu.ac.in',
+        password: 'SuperSecurePass!2027',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(superLogin.status).toBe(200);
+    const superToken = superLogin.body.token as string;
+
+    // Directly create a Dance-only coordinator without CSV export or Inbox access
+    const createRes = await sendAppRequest(app, 'POST', '/api/superadmin/organizers', {
+      headers: { Authorization: `Bearer ${superToken}` },
+      body: {
+        fullName: 'Dance Coordinator',
+        email: 'dance.coord@bhu.ac.in',
+        password: 'DanceCoordPass!2027',
+        role: 'admin',
+        permissions: {
+          canViewRegistrations: true,
+          canExportCsv: false,
+          canEditAttendanceScore: true,
+          canToggleEvents: true,
+          canManageAnnouncements: false,
+          canManageInbox: false,
+          allowedCategories: ['Dance'],
+        },
+      },
+    });
+    expect(createRes.status).toBe(201);
+    const createdUserId = createRes.body.organizer.userId as string;
+
+    // Sign in immediately with created password
+    const coordLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
+      body: {
+        email: 'dance.coord@bhu.ac.in',
+        password: 'DanceCoordPass!2027',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(coordLogin.status).toBe(200);
+    const coordToken = coordLogin.body.token as string;
+    const coordHeaders = { Authorization: `Bearer ${coordToken}` };
+
+    // Blocked on CSV export, announcements, inbox, and Music category (allowed only Dance)
+    expect((await sendAppRequest(app, 'GET', '/api/admin/registrations.csv', { headers: coordHeaders })).status).toBe(403);
+    expect((await sendAppRequest(app, 'GET', '/api/admin/announcements', { headers: coordHeaders })).status).toBe(403);
+    expect((await sendAppRequest(app, 'GET', '/api/admin/contacts', { headers: coordHeaders })).status).toBe(403);
+    expect(
+      (await sendAppRequest(app, 'PATCH', '/api/admin/events/classical-vocal-solo', {
+        headers: coordHeaders,
+        body: { registrationOpen: false },
+      })).status
+    ).toBe(403);
+    expect(
+      (await sendAppRequest(app, 'PATCH', '/api/admin/registrations/1', {
+        headers: coordHeaders,
+        body: { attendance: 'Present' },
+      })).status
+    ).toBe(403);
+
+    // Music registrations filtered out from Dance-only coordinator list
+    const regsRes = await sendAppRequest(app, 'GET', '/api/admin/events-with-registrations', {
+      headers: coordHeaders,
+    });
+    expect(regsRes.status).toBe(200);
+    expect(regsRes.body.totalRegistrations).toBe(0);
+
+    // Superadmin updates Dance coordinator's password -> terminates old session and activates new password
+    const resetRes = await sendAppRequest(
+      app,
+      'PATCH',
+      `/api/superadmin/organizers/${createdUserId}`,
+      {
+        headers: { Authorization: `Bearer ${superToken}` },
+        body: {
+          newPassword: 'UpdatedDancePass!2027',
+          permissions: {
+            canViewRegistrations: true,
+            canExportCsv: true,
+            canEditAttendanceScore: true,
+            canToggleEvents: true,
+            canManageAnnouncements: true,
+            canManageInbox: true,
+            allowedCategories: [],
+          },
+        },
+      }
+    );
+    expect(resetRes.status).toBe(200);
+
+    // Old coordinator session invalidated
+    const staleReq = await sendAppRequest(app, 'GET', '/api/admin/overview', {
+      headers: coordHeaders,
+    });
+    expect(staleReq.status).toBe(401);
+
+    // Old password rejected, new password works with updated permissions
+    const oldPwLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
+      body: {
+        email: 'dance.coord@bhu.ac.in',
+        password: 'DanceCoordPass!2027',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(oldPwLogin.status).toBe(401);
+
+    const newPwLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
+      body: {
+        email: 'dance.coord@bhu.ac.in',
+        password: 'UpdatedDancePass!2027',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(newPwLogin.status).toBe(200);
+    expect(newPwLogin.body.user.permissions.canExportCsv).toBe(true);
+    expect(newPwLogin.body.user.permissions.allowedCategories).toEqual([]);
   });
 });
