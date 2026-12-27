@@ -20,9 +20,9 @@ import {
   AdminAuthGate,
   AdminStatus,
   DEFAULT_ADMIN_PERMISSIONS,
-  OrganizerProfile,
   PortalRole,
 } from '../components/admin/AdminAuthGate';
+import { useOrganizerAuth } from '../context/OrganizerAuthContext';
 import { AdminOverviewData, AdminOverviewTab } from '../components/admin/AdminOverviewTab';
 import {
   AdminRegistrationsTab,
@@ -54,11 +54,12 @@ type AdminTab =
   | 'account';
 
 export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole }) {
-  const [token, setToken] = useState<string | null>(null);
-  const [organizerUser, setOrganizerUser] = useState<OrganizerProfile | null>(null);
-  const [role, setRole] = useState<PortalRole>(initialRole);
+  const { token, user: organizerUser, setSession, clearSession } = useOrganizerAuth();
+  const [role, setRole] = useState<PortalRole>(organizerUser?.role || initialRole);
   const [status, setStatus] = useState<AdminStatus | null>(null);
-  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [activeTab, setActiveTab] = useState<AdminTab>(
+    organizerUser?.role === 'superadmin' ? 'site' : 'overview'
+  );
   const [loadingData, setLoadingData] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
 
@@ -88,10 +89,9 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
   }, [loadStatus]);
 
   const handleAuthExpired = useCallback(() => {
-    setToken(null);
-    setOrganizerUser(null);
+    clearSession();
     setDataError('Session expired or invalidated. Please sign in again.');
-  }, []);
+  }, [clearSession]);
 
   const loadAllAdminData = useCallback(async () => {
     if (!token || !organizerUser) return;
@@ -198,10 +198,9 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
         status={status}
         onAuthenticated={(newToken, loggedInUser) => {
           setDataError(null);
-          setOrganizerUser(loggedInUser);
           setRole(loggedInUser.role);
           setActiveTab(loggedInUser.role === 'superadmin' ? 'site' : 'overview');
-          setToken(newToken);
+          setSession(newToken, loggedInUser);
         }}
       />
     );
@@ -300,10 +299,7 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
           </button>
           <button
             type="button"
-            onClick={() => {
-              setToken(null);
-              setOrganizerUser(null);
-            }}
+            onClick={clearSession}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-200 bg-white/5 border border-white/15 rounded-xl hover:bg-white/10"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -439,8 +435,7 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
           onAuthExpired={handleAuthExpired}
           onError={setDataError}
           onSignedOut={() => {
-            setToken(null);
-            setOrganizerUser(null);
+            clearSession();
             setDataError('Password changed. Active sessions were ended — please sign in with your new password.');
           }}
         />

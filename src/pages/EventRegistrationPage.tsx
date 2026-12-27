@@ -7,6 +7,7 @@ import {
   Clock,
   Lock,
   MapPin,
+  Pencil,
   Plus,
   Printer,
   Trash2,
@@ -16,6 +17,8 @@ import { BHU_DEPARTMENTS, COURSE_YEARS, FESTIVAL_EVENTS } from '../data/events';
 import { useEvents } from '../hooks/useEvents';
 import { SafeImage } from '../components/SafeImage';
 import { TurnstileWidget } from '../components/TurnstileWidget';
+import { useOrganizerAuth } from '../context/OrganizerAuthContext';
+import { EventEditModal } from '../components/InlineEditModals';
 
 interface RegistrationReceipt {
   registrationCode: string;
@@ -66,6 +69,8 @@ export function EventRegistrationPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<RegistrationReceipt | null>(null);
+  const { editMode } = useOrganizerAuth();
+  const [showEditModal, setShowEditModal] = useState(false);
 
   useEffect(() => {
     if (!event) return;
@@ -269,9 +274,20 @@ export function EventRegistrationPage() {
           </div>
 
           <div className="stage-glass border border-white/10 rounded-2xl p-6 space-y-3">
-            <h2 className="font-display text-base font-bold text-white">
-              Guiding Rules & Evaluation
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-base font-bold text-white">
+                Guiding Rules & Evaluation
+              </h2>
+              {editMode && (
+                <button
+                  type="button"
+                  onClick={() => setShowEditModal(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-fuchsia-200 bg-fuchsia-500/20 border border-fuchsia-400/35 rounded-lg hover:bg-fuchsia-500/30"
+                >
+                  <Pencil className="w-3 h-3" /> Edit Event
+                </button>
+              )}
+            </div>
             <ol className="space-y-2.5 text-sm text-slate-300 list-decimal list-inside">
               {event.rules.map((rule, idx) => (
                 <li key={idx} className="leading-relaxed">
@@ -619,6 +635,10 @@ export function EventRegistrationPage() {
           )}
         </section>
       </div>
+
+      {showEditModal && (
+        <EventEditModal event={event} onClose={() => setShowEditModal(false)} />
+      )}
     </div>
   );
 }

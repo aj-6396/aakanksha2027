@@ -1,10 +1,14 @@
 import { useState, type FormEvent } from 'react';
-import { CheckCircle2, Mail, MapPin, Phone } from 'lucide-react';
+import { CheckCircle2, Mail, MapPin, Pencil, Phone } from 'lucide-react';
 import { useSiteSettings } from '../hooks/useSiteSettings';
 import { TurnstileWidget } from '../components/TurnstileWidget';
+import { useOrganizerAuth } from '../context/OrganizerAuthContext';
+import { SiteSettingsEditModal } from '../components/InlineEditModals';
 
 export function ContactPage() {
   const { settings } = useSiteSettings();
+  const { editMode } = useOrganizerAuth();
+  const [editingSettings, setEditingSettings] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [subject, setSubject] = useState('');
@@ -55,16 +59,27 @@ export function ContactPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-12">
-      <div className="space-y-3 max-w-2xl">
-        <p className="text-xs font-semibold text-amber-400 uppercase tracking-wider">
-          Helpdesk & Venue
-        </p>
-        <h1 className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight text-white">
-          Contact AAKANKSHA 2027
-        </h1>
-        <p className="text-sm sm:text-base text-slate-300">
-          Questions about event rules, team substitutions, or reporting venues? Reach out directly to our student secretariat.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-3 max-w-2xl">
+          <p className="text-xs font-semibold text-amber-400 uppercase tracking-wider">
+            Helpdesk & Venue
+          </p>
+          <h1 className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight text-white">
+            Contact AAKANKSHA 2027
+          </h1>
+          <p className="text-sm sm:text-base text-slate-300">
+            Questions about event rules, team substitutions, or reporting venues? Reach out directly to our student secretariat.
+          </p>
+        </div>
+        {editMode && (
+          <button
+            type="button"
+            onClick={() => setEditingSettings(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-fuchsia-200 bg-fuchsia-500/20 border border-fuchsia-400/35 rounded-xl hover:bg-fuchsia-500/30 shrink-0 self-start sm:self-auto"
+          >
+            <Pencil className="w-3.5 h-3.5" /> Edit Email & Helpline
+          </button>
+        )}
       </div>
 
       <div className={`grid grid-cols-1 ${settings.contactPhones ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-6`}>
@@ -208,6 +223,10 @@ export function ContactPage() {
           )}
         </div>
       </div>
+
+      {editingSettings && (
+        <SiteSettingsEditModal settings={settings} onClose={() => setEditingSettings(false)} />
+      )}
     </div>
   );
 }

@@ -1,10 +1,24 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowRight, Calendar, Clock, FileText, Lock, MapPin, Search } from 'lucide-react';
-import { EVENT_CATEGORIES } from '../data/events';
+import {
+  ArrowRight,
+  Calendar,
+  Clock,
+  FileText,
+  Lock,
+  MapPin,
+  Pencil,
+  Plus,
+  Search,
+  Unlock,
+} from 'lucide-react';
+import { EVENT_CATEGORIES, type FestivalEvent } from '../data/events';
 import { useEvents } from '../hooks/useEvents';
 import { useSiteSettings } from '../hooks/useSiteSettings';
 import { SafeImage } from '../components/SafeImage';
+import { useOrganizerAuth } from '../context/OrganizerAuthContext';
+import { EventEditModal, SiteSettingsEditModal } from '../components/InlineEditModals';
+import { notifyLiveDataChanged } from '../lib/supabasePublic';
 
 export function EventsPage() {
   const { categorySlug } = useParams<{ categorySlug?: string }>();
@@ -16,9 +30,61 @@ export function EventsPage() {
 
   const { events } = useEvents();
   const { settings } = useSiteSettings();
+  const { token, editMode, clearSession } = useOrganizerAuth();
   const [category, setCategory] = useState<string>(initialCat);
   const [modeFilter, setModeFilter] = useState<'All' | 'Solo' | 'Group'>('All');
   const [search, setSearch] = useState('');
+  const [editingEvent, setEditingEvent] = useState<FestivalEvent | null | undefined>(undefined);
+  const [editingSettings, setEditingSettings] = useState(false);
+  const [togglingSlug, setTogglingSlug] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  const handleToggleEventGate = async (ev: FestivalEvent) => {
+    if (!token) return;
+    setTogglingSlug(ev.slug);
+    try {
+      const res = await fetch(`/api/admin/events/${ev.slug}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ registrationOpen: !(ev.registrationOpen !== false) }),
+      });
+      if (res.status === 401) {
+        clearSession();
+        return;
+      }
+      if (res.ok) notifyLiveDataChanged();
+    } finally {
+      setTogglingSlug(null);
+    }
+  };
+
+  const handleBulkToggle = async (registrationOpen: boolean) => {
+    if (!token) return;
+    setBulkBusy(true);
+    try {
+      const res = await fetch('/api/superadmin/events/bulk-toggle', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          registrationOpen,
+          category: category === 'All' ? 'all' : category,
+        }),
+      });
+      if (res.status === 401) {
+        clearSession();
+        return;
+      }
+      if (res.ok) notifyLiveDataChanged();
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
   useEffect(() => {
     setCategory(initialCat);
@@ -71,6 +137,46 @@ export function EventsPage() {
           <span className="font-mono text-[11px] font-semibold text-amber-300 shrink-0">
             {settings.datesBadge}
           </span>
+        </div>
+      )}
+
+      {editMode && (
+        <div className="stage-glass rounded-2xl border border-fuchsia-400/35 bg-fuchsia-500/[0.06] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <span className="font-semibold text-fuchsia-200">
+            Superadmin Events Controls ({category === 'All' ? 'All Wings' : category})
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setEditingEvent(null)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-slate-950 bg-amber-400 rounded-lg hover:bg-amber-300"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Event
+            </button>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => handleBulkToggle(true)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-emerald-200 bg-emerald-500/15 border border-emerald-400/35 rounded-lg hover:bg-emerald-500/25 disabled:opacity-50"
+            >
+              <Unlock className="w-3.5 h-3.5" /> Open {category === 'All' ? 'All' : category}
+            </button>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => handleBulkToggle(false)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-rose-200 bg-rose-500/15 border border-rose-400/35 rounded-lg hover:bg-rose-500/25 disabled:opacity-50"
+            >
+              <Lock className="w-3.5 h-3.5" /> Close {category === 'All' ? 'All' : category}
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingSettings(true)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-slate-200 bg-white/5 border border-white/15 rounded-lg hover:bg-white/10"
+            >
+              <Pencil className="w-3.5 h-3.5" /> Edit Banner
+            </button>
+          </div>
         </div>
       )}
 
@@ -229,23 +335,56 @@ export function EventsPage() {
                       <MapPin className="w-3.5 h-3.5 text-violet-400 shrink-0" />
                       <span className="truncate">{ev.venue}</span>
                     </span>
-                    <Link
-                      to={`/register/${ev.slug}`}
-                      className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                        isOpen
-                          ? 'text-slate-950 bg-amber-400 hover:bg-amber-300'
-                          : 'text-slate-200 bg-white/10 hover:bg-white/15'
-                      }`}
-                    >
-                      {isOpen ? 'Register' : 'Rules & Info'}
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {editMode && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={togglingSlug === ev.slug}
+                            onClick={() => handleToggleEventGate(ev)}
+                            className={`px-2.5 py-2 text-[11px] font-semibold rounded-lg border ${
+                              isOpen
+                                ? 'text-rose-200 bg-rose-500/15 border-rose-400/35'
+                                : 'text-emerald-200 bg-emerald-500/15 border-emerald-400/35'
+                            }`}
+                          >
+                            {isOpen ? 'Close' : 'Open'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingEvent(ev)}
+                            aria-label={`Edit ${ev.title}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-fuchsia-200 bg-fuchsia-500/20 border border-fuchsia-400/35 rounded-lg hover:bg-fuchsia-500/30"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                      <Link
+                        to={`/register/${ev.slug}`}
+                        className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                          isOpen
+                            ? 'text-slate-950 bg-amber-400 hover:bg-amber-300'
+                            : 'text-slate-200 bg-white/10 hover:bg-white/15'
+                        }`}
+                      >
+                        {isOpen ? 'Register' : 'Rules & Info'}
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
                   </div>
                 </div>
               </article>
             );
           })}
         </div>
+      )}
+
+      {editingEvent !== undefined && (
+        <EventEditModal event={editingEvent} onClose={() => setEditingEvent(undefined)} />
+      )}
+      {editingSettings && (
+        <SiteSettingsEditModal settings={settings} onClose={() => setEditingSettings(false)} />
       )}
     </div>
   );

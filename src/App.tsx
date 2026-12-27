@@ -3,6 +3,8 @@ import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { ConsentPrompt } from './components/ConsentPrompt';
+import { OrganizerAuthProvider } from './context/OrganizerAuthContext';
+import { SuperadminEditBar } from './components/SuperadminEditBar';
 import { HomePage } from './pages/HomePage';
 import { EventsPage } from './pages/EventsPage';
 import { EventRegistrationPage } from './pages/EventRegistrationPage';
@@ -31,30 +33,33 @@ function ScrollToTop() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <ScrollToTop />
-      <div className="min-h-screen flex flex-col stage-backdrop text-slate-100">
-        <Navbar />
-        <main className="flex-1">
-          <Routes>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/events" element={<EventsPage />} />
-            <Route path="/events/:categorySlug" element={<EventsPage />} />
-            <Route path="/register/:slug" element={<EventRegistrationPage />} />
-            <Route path="/team" element={<TeamPage />} />
-            <Route path="/gallery" element={<GalleryPage />} />
-            <Route path="/contact" element={<ContactPage />} />
-            <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
-            <Route path="/terms" element={<TermsPage />} />
-            <Route path="/cookies-policy" element={<CookiesPolicyPage />} />
-            <Route path="/admin" element={<AdminPage initialRole="admin" />} />
-            <Route path="/superadmin" element={<AdminPage initialRole="superadmin" />} />
-            <Route path="*" element={<HomePage />} />
-          </Routes>
-        </main>
-        <Footer />
-        <ConsentPrompt />
-      </div>
-    </BrowserRouter>
+    <OrganizerAuthProvider>
+      <BrowserRouter>
+        <ScrollToTop />
+        <div className="min-h-screen flex flex-col stage-backdrop text-slate-100">
+          <Navbar />
+          <main className="flex-1">
+            <Routes>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/events" element={<EventsPage />} />
+              <Route path="/events/:categorySlug" element={<EventsPage />} />
+              <Route path="/register/:slug" element={<EventRegistrationPage />} />
+              <Route path="/team" element={<TeamPage />} />
+              <Route path="/gallery" element={<GalleryPage />} />
+              <Route path="/contact" element={<ContactPage />} />
+              <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+              <Route path="/terms" element={<TermsPage />} />
+              <Route path="/cookies-policy" element={<CookiesPolicyPage />} />
+              <Route path="/admin" element={<AdminPage initialRole="admin" />} />
+              <Route path="/superadmin" element={<AdminPage initialRole="superadmin" />} />
+              <Route path="*" element={<HomePage />} />
+            </Routes>
+          </main>
+          <Footer />
+          <ConsentPrompt />
+          <SuperadminEditBar />
+        </div>
+      </BrowserRouter>
+    </OrganizerAuthProvider>
   );
 }

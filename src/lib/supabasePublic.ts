@@ -288,6 +288,12 @@ export async function fetchLiveSiteSettings(): Promise<Partial<SiteSettings> | n
   };
 }
 
+export function notifyLiveDataChanged() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('aakanksha-live-refresh'));
+  }
+}
+
 export function subscribeLiveTables(tables: string[], onUpdate: () => void): () => void {
   let cancelled = false;
   let activeChannel: { unsubscribe: () => void } | null = null;
@@ -297,6 +303,7 @@ export function subscribeLiveTables(tables: string[], onUpdate: () => void): () 
   };
 
   window.addEventListener('focus', onUpdate);
+  window.addEventListener('aakanksha-live-refresh', onUpdate);
   document.addEventListener('visibilitychange', handleVisibility);
 
   getPublicSupabaseClient().then((client) => {
@@ -316,6 +323,7 @@ export function subscribeLiveTables(tables: string[], onUpdate: () => void): () 
   return () => {
     cancelled = true;
     window.removeEventListener('focus', onUpdate);
+    window.removeEventListener('aakanksha-live-refresh', onUpdate);
     document.removeEventListener('visibilitychange', handleVisibility);
     if (activeChannel) {
       activeChannel.unsubscribe();

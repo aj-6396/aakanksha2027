@@ -9,7 +9,9 @@ import {
   FileText,
   Flame,
   MapPin,
+  Pencil,
   Pin,
+  Plus,
   Share,
   Sparkles,
   X,
@@ -30,6 +32,14 @@ import {
 import { SafeImage } from '../components/SafeImage';
 import { getStoredConsent } from '../lib/consent';
 import { usePwaInstall } from '../hooks/usePwaInstall';
+import { useOrganizerAuth } from '../context/OrganizerAuthContext';
+import {
+  AnnouncementEditModal,
+  EventEditModal,
+  SiteSettingsEditModal,
+  SponsorEditModal,
+} from '../components/InlineEditModals';
+import type { FestivalEvent } from '../data/events';
 
 type PhaseOption =
   | 'Phase 1 (Prelims & Written)'
@@ -49,8 +59,15 @@ function readUiPrefs(): { category?: string; phase?: PhaseOption } {
 export function HomePage() {
   const { events } = useEvents();
   const { settings } = useSiteSettings();
+  const { editMode } = useOrganizerAuth();
   const { isInstalled, isIos, promptInstall } = usePwaInstall();
   const [showInstallHelp, setShowInstallHelp] = useState(false);
+  const [editingSettings, setEditingSettings] = useState(false);
+  const [editingAnnouncement, setEditingAnnouncement] = useState<
+    FestivalAnnouncement | null | undefined
+  >(undefined);
+  const [editingEvent, setEditingEvent] = useState<FestivalEvent | null>(null);
+  const [editingSponsor, setEditingSponsor] = useState<SponsorRecord | null | undefined>(undefined);
 
   const handleAddToHome = async () => {
     const outcome = await promptInstall();
@@ -122,9 +139,20 @@ export function HomePage() {
               transition={{ duration: 0.45 }}
               className="lg:col-span-6 space-y-6"
             >
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-amber-400/30 bg-amber-400/10 text-amber-200 text-xs font-medium">
-                <Flame className="w-3.5 h-3.5 text-amber-400" />
-                Institute of Science · BHU · {settings.datesBadge}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-amber-400/30 bg-amber-400/10 text-amber-200 text-xs font-medium">
+                  <Flame className="w-3.5 h-3.5 text-amber-400" />
+                  Institute of Science · BHU · {settings.datesBadge}
+                </div>
+                {editMode && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingSettings(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-fuchsia-500/20 border border-fuchsia-400/40 text-fuchsia-200 hover:bg-fuchsia-500/30"
+                  >
+                    <Pencil className="w-3 h-3" /> Edit Hero & Settings
+                  </button>
+                )}
               </div>
 
               <div className="space-y-3">
@@ -279,59 +307,88 @@ export function HomePage() {
       </section>
 
       {/* Notice Board */}
-      {announcements.length > 0 && (
+      {(announcements.length > 0 || editMode) && (
         <section className="py-14 border-t border-white/10 bg-[#0A0B14]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="mb-8">
-              <p className="text-xs font-semibold text-amber-400 uppercase tracking-wider inline-flex items-center gap-1.5">
-                <Bell className="w-3.5 h-3.5" /> Notice Board
-              </p>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-white mt-1">
-                Festival Bulletins & Updates
-              </h2>
+            <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold text-amber-400 uppercase tracking-wider inline-flex items-center gap-1.5">
+                  <Bell className="w-3.5 h-3.5" /> Notice Board
+                </p>
+                <h2 className="font-display text-2xl sm:text-3xl font-bold text-white mt-1">
+                  Festival Bulletins & Updates
+                </h2>
+              </div>
+              {editMode && (
+                <button
+                  type="button"
+                  onClick={() => setEditingAnnouncement(null)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 rounded-xl hover:bg-amber-300"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Post Notice
+                </button>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {announcements.slice(0, 6).map((ann) => (
-                <div
-                  key={ann.id}
-                  className="stage-glass rounded-2xl border border-white/10 p-5 flex flex-col justify-between gap-4 hover:border-violet-400/40 transition-colors"
-                >
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${tagStyle(
-                          ann.tag
-                        )}`}
-                      >
-                        {ann.tag}
-                      </span>
-                      {ann.pinned && (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-amber-300 font-medium">
-                          <Pin className="w-3 h-3" /> Pinned
+            {announcements.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                No notices published yet. Click "Post Notice" to add one live.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                {announcements.slice(0, 6).map((ann) => (
+                  <div
+                    key={ann.id}
+                    className="stage-glass rounded-2xl border border-white/10 p-5 flex flex-col justify-between gap-4 hover:border-violet-400/40 transition-colors"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${tagStyle(
+                            ann.tag
+                          )}`}
+                        >
+                          {ann.tag}
                         </span>
+                        <div className="flex items-center gap-2">
+                          {ann.pinned && (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-amber-300 font-medium">
+                              <Pin className="w-3 h-3" /> Pinned
+                            </span>
+                          )}
+                          {editMode && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingAnnouncement(ann)}
+                              aria-label={`Edit notice ${ann.title}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-fuchsia-500/20 text-fuchsia-200 border border-fuchsia-400/35 hover:bg-fuchsia-500/30"
+                            >
+                              <Pencil className="w-3 h-3" /> Edit
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <h3 className="font-display text-base font-bold text-white leading-snug">
+                        {ann.title}
+                      </h3>
+                      {ann.summary && (
+                        <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                          {ann.summary}
+                        </p>
                       )}
                     </div>
-                    <h3 className="font-display text-base font-bold text-white leading-snug">
-                      {ann.title}
-                    </h3>
-                    {ann.summary && (
-                      <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                        {ann.summary}
-                      </p>
+                    {ann.link && (
+                      <Link
+                        to={ann.link}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-amber-300 hover:text-amber-200"
+                      >
+                        Open Details <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
                     )}
                   </div>
-                  {ann.link && (
-                    <Link
-                      to={ann.link}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-amber-300 hover:text-amber-200"
-                    >
-                      Open Details <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
-                  )}
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -449,13 +506,25 @@ export function HomePage() {
 
                     <div className="pt-4 border-t border-white/10 flex items-center justify-between gap-3">
                       <span className="text-xs text-slate-400 truncate">{ev.venue}</span>
-                      <Link
-                        to={`/register/${ev.slug}`}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-400 rounded-lg hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0"
-                      >
-                        {ev.registrationOpen === false ? 'View Details' : 'Register'}
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </Link>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {editMode && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingEvent(ev)}
+                            aria-label={`Edit ${ev.title}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-fuchsia-200 bg-fuchsia-500/20 border border-fuchsia-400/35 rounded-lg hover:bg-fuchsia-500/30"
+                          >
+                            <Pencil className="w-3.5 h-3.5" /> Edit
+                          </button>
+                        )}
+                        <Link
+                          to={`/register/${ev.slug}`}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-400 rounded-lg hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          {ev.registrationOpen === false ? 'View Details' : 'Register'}
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </Link>
+                      </div>
                     </div>
                   </div>
                 </article>
@@ -595,9 +664,20 @@ export function HomePage() {
 
           <div className="pt-12 border-t border-white/10">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
-              <p className="text-xs font-semibold text-amber-400 uppercase tracking-wider">
-                Valued Partners & Sponsors
-              </p>
+              <div className="flex items-center gap-3">
+                <p className="text-xs font-semibold text-amber-400 uppercase tracking-wider">
+                  Valued Partners & Sponsors
+                </p>
+                {editMode && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingSponsor(null)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-950 bg-amber-400 rounded-lg hover:bg-amber-300"
+                  >
+                    <Plus className="w-3 h-3" /> Add Sponsor
+                  </button>
+                )}
+              </div>
               <Link to="/contact" className="text-xs text-slate-400 hover:text-white">
                 Partner with AAKANKSHA 2027 →
               </Link>
@@ -605,9 +685,19 @@ export function HomePage() {
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
               {sponsors.map((sponsor) => (
                 <div
-                  key={sponsor.name}
-                  className="group rounded-2xl border border-white/10 bg-white/[0.94] p-4 flex flex-col items-center justify-center gap-2 h-28 hover:border-amber-400 transition-colors"
+                  key={sponsor.id ?? sponsor.name}
+                  className="relative group rounded-2xl border border-white/10 bg-white/[0.94] p-4 flex flex-col items-center justify-center gap-2 h-28 hover:border-amber-400 transition-colors"
                 >
+                  {editMode && sponsor.id && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingSponsor(sponsor)}
+                      aria-label={`Edit sponsor ${sponsor.name}`}
+                      className="absolute top-1.5 right-1.5 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/90 text-amber-300 border border-white/20 hover:bg-slate-800"
+                    >
+                      <Pencil className="w-2.5 h-2.5" /> Edit
+                    </button>
+                  )}
                   <SafeImage
                     src={sponsor.image}
                     alt={sponsor.name}
@@ -623,6 +713,22 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      {editingSettings && (
+        <SiteSettingsEditModal settings={settings} onClose={() => setEditingSettings(false)} />
+      )}
+      {editingAnnouncement !== undefined && (
+        <AnnouncementEditModal
+          announcement={editingAnnouncement}
+          onClose={() => setEditingAnnouncement(undefined)}
+        />
+      )}
+      {editingEvent && (
+        <EventEditModal event={editingEvent} onClose={() => setEditingEvent(null)} />
+      )}
+      {editingSponsor !== undefined && (
+        <SponsorEditModal sponsor={editingSponsor} onClose={() => setEditingSponsor(undefined)} />
+      )}
     </div>
   );
 }
