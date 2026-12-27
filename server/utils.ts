@@ -2,6 +2,7 @@ import crypto from 'crypto';
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const BHU_EMAIL_RE = /^[^\s@]+@bhu\.ac\.in$/i;
+export const BHU_ENROLLMENT_RE = /^\d{6}$/;
 export const PHONE_RE = /^\+?[0-9\s-]{10,15}$/;
 export const VALID_ATTENDANCE = new Set(['Pending', 'Present', 'Absent']);
 export const VALID_ANNOUNCEMENT_TAGS = new Set(['Urgent', 'Schedule', 'Results', 'General']);

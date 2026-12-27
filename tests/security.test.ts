@@ -496,7 +496,7 @@ function seedDefaultFixtures() {
       full_name: 'Existing Student',
       email: 'existing@bhu.ac.in',
       phone: '9876543210',
-      enrollment_no: '2425ISC001',
+      enrollment_no: '452101',
       department: 'Physics',
       course_year: 'B.Sc. Year 2',
       participation_mode: 'Solo',
@@ -791,7 +791,7 @@ describe('Phase 1 Security & Access Controls', () => {
       fullName: 'Ananya Mishra',
       email: 'ananya@bhu.ac.in',
       phone: '9876543210',
-      enrollmentNo: '2425ISC042',
+      enrollmentNo: '452142',
       department: 'Physics',
       courseYear: 'B.Sc. Year 2',
       participationMode: 'Solo',
@@ -864,7 +864,7 @@ describe('Phase 1 Security & Access Controls', () => {
         fullName: 'Student B',
         email: 'studentb@bhu.ac.in',
         phone: '9876543211',
-        enrollmentNo: '2425ISC088',
+        enrollmentNo: '452188',
         department: 'Chemistry',
         courseYear: 'B.Sc. Year 2',
         participationMode: 'Solo',
@@ -1165,11 +1165,22 @@ describe('Phase 1 Security & Access Controls', () => {
     const basePayload = {
       fullName: 'Aarav Sharma',
       phone: '9876543211',
-      enrollmentNo: '2425ISC010',
+      enrollmentNo: '452110',
       department: 'Department of Physics',
       courseYear: 'B.Sc. Year 2',
       turnstileToken: 'ok-token',
     };
+
+    // Reject non-6-digit participant enrollment number
+    const badParticipantRoll = await sendAppRequest(app, 'POST', '/api/registrations', {
+      body: {
+        ...basePayload,
+        eventSlug: 'classical-vocal-solo',
+        email: 'aarav0@bhu.ac.in',
+        enrollmentNo: '2425ISC010',
+      },
+    });
+    expect(badParticipantRoll.status).toBe(400);
 
     // Solo event allows up to max_accompanists (2 in fixture) and rejects 3
     const tooManySolo = await sendAppRequest(app, 'POST', '/api/registrations', {
@@ -1178,9 +1189,9 @@ describe('Phase 1 Security & Access Controls', () => {
         eventSlug: 'classical-vocal-solo',
         email: 'aarav1@bhu.ac.in',
         accompanists: [
-          { name: 'Rohan', enrollmentNo: '2425ISC021', role: 'Tabla' },
-          { name: 'Mohit', enrollmentNo: '2425ISC022', role: 'Harmonium' },
-          { name: 'Karan', enrollmentNo: '2425ISC023', role: 'Tanpura' },
+          { name: 'Rohan', enrollmentNo: '452121', role: 'Tabla' },
+          { name: 'Mohit', enrollmentNo: '452122', role: 'Harmonium' },
+          { name: 'Karan', enrollmentNo: '452123', role: 'Tanpura' },
         ],
       },
     });
@@ -1192,12 +1203,12 @@ describe('Phase 1 Security & Access Controls', () => {
         ...basePayload,
         eventSlug: 'essay-hindi',
         email: 'aarav2@bhu.ac.in',
-        accompanists: [{ name: 'Helper Name', enrollmentNo: '', role: 'Helper' }],
+        accompanists: [{ name: 'Helper Name', enrollmentNo: '452199', role: 'Helper' }],
       },
     });
     expect(disallowed.status).toBe(400);
 
-    // Reject accompanist missing BHU Enrollment No. (compulsory across all events)
+    // Reject accompanist missing or non-6-digit BHU Enrollment No. (compulsory across all events)
     const missingRoll = await sendAppRequest(app, 'POST', '/api/registrations', {
       body: {
         ...basePayload,
@@ -1208,6 +1219,16 @@ describe('Phase 1 Security & Access Controls', () => {
     });
     expect(missingRoll.status).toBe(400);
 
+    const alphaRoll = await sendAppRequest(app, 'POST', '/api/registrations', {
+      body: {
+        ...basePayload,
+        eventSlug: 'classical-vocal-solo',
+        email: 'aarav2d@bhu.ac.in',
+        accompanists: [{ name: 'Priya Singh', enrollmentNo: '2425ISC022', role: 'Harmonium' }],
+      },
+    });
+    expect(alphaRoll.status).toBe(400);
+
     // Reject accompanist missing Full Name
     const missingName = await sendAppRequest(app, 'POST', '/api/registrations', {
       body: {
@@ -1217,26 +1238,26 @@ describe('Phase 1 Security & Access Controls', () => {
         participationMode: 'Group',
         teamName: 'Kashi Swara',
         teamMembers: ['Neha Gupta'],
-        accompanists: [{ name: '', enrollmentNo: '2425ISC022', role: 'Harmonium' }],
+        accompanists: [{ name: '', enrollmentNo: '452122', role: 'Harmonium' }],
       },
     });
     expect(missingName.status).toBe(400);
 
-    // Valid Solo registration with 2 accompanists (both name & enrollment compulsory)
+    // Valid Solo registration with 2 accompanists (both name & 6-digit enrollment compulsory)
     const soloOk = await sendAppRequest(app, 'POST', '/api/registrations', {
       body: {
         ...basePayload,
         eventSlug: 'classical-vocal-solo',
         email: 'aarav3@bhu.ac.in',
         accompanists: [
-          { name: 'Rohan Verma', enrollmentNo: '2425isc021', role: 'Tabla' },
-          { name: 'Priya Singh', enrollmentNo: '2425isc022', role: 'Harmonium' },
+          { name: 'Rohan Verma', enrollmentNo: '452121', role: 'Tabla' },
+          { name: 'Priya Singh', enrollmentNo: '452122', role: 'Harmonium' },
         ],
       },
     });
     expect(soloOk.status).toBe(201);
     expect(soloOk.body.registration.accompaniment).toBe(
-      'Rohan Verma (2425ISC021 · Tabla); Priya Singh (2425ISC022 · Harmonium)'
+      'Rohan Verma (452121 · Tabla); Priya Singh (452122 · Harmonium)'
     );
 
     // Valid Group registration with both teammates AND accompanists
@@ -1248,12 +1269,12 @@ describe('Phase 1 Security & Access Controls', () => {
         participationMode: 'Group',
         teamName: 'Kashi Swara',
         teamMembers: ['Neha Gupta', 'Saurabh Tiwari'],
-        accompanists: [{ name: 'Vikram Patel', enrollmentNo: '2425ISC088', role: 'Flute' }],
+        accompanists: [{ name: 'Vikram Patel', enrollmentNo: '452188', role: 'Flute' }],
       },
     });
     expect(groupOk.status).toBe(201);
     expect(groupOk.body.registration.teamMembers).toEqual(['Neha Gupta', 'Saurabh Tiwari']);
-    expect(groupOk.body.registration.accompaniment).toBe('Vikram Patel (2425ISC088 · Flute)');
+    expect(groupOk.body.registration.accompaniment).toBe('Vikram Patel (452188 · Flute)');
   });
 
   it('allows authorized organizers to update individual event registration form settings and rejects invalid limits', async () => {

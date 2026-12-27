@@ -156,6 +156,11 @@ export function EventRegistrationPage() {
       setError('Please enter an official @bhu.ac.in email address.');
       return;
     }
+    const normalizedEnrollment = enrollmentNo.trim();
+    if (!/^\d{6}$/.test(normalizedEnrollment)) {
+      setError('Please enter a valid 6-digit BHU Enrollment Number (numbers only).');
+      return;
+    }
     if (!turnstileToken) {
       setError('Please complete the human verification check before submitting.');
       return;
@@ -169,13 +174,15 @@ export function EventRegistrationPage() {
     if (maxAccompanists > 0) {
       for (let i = 0; i < accompanists.length; i += 1) {
         const aName = accompanists[i].name.trim();
-        const aRoll = accompanists[i].enrollmentNo.trim().toUpperCase();
+        const aRoll = accompanists[i].enrollmentNo.trim();
         if (aName.length < 2) {
           setError(`Accompanist ${i + 1}: Full Name is compulsory (at least 2 characters).`);
           return;
         }
-        if (!/^[A-Z0-9\-/]{3,40}$/.test(aRoll)) {
-          setError(`Accompanist ${i + 1}: A valid BHU Enrollment / Roll Number is compulsory.`);
+        if (!/^\d{6}$/.test(aRoll)) {
+          setError(
+            `Accompanist ${i + 1}: A valid 6-digit BHU Enrollment Number (numbers only) is compulsory.`
+          );
           return;
         }
       }
@@ -520,18 +527,21 @@ export function EventRegistrationPage() {
 
                 <div className="space-y-1.5">
                   <label htmlFor="reg-enrollment" className="block text-xs font-semibold text-slate-300">
-                    BHU Enrollment / Roll Number *
+                    BHU Enrollment Number (6 digits) *
                   </label>
                   <input
                     id="reg-enrollment"
                     type="text"
+                    inputMode="numeric"
                     required
-                    minLength={3}
-                    maxLength={40}
+                    minLength={6}
+                    maxLength={6}
+                    pattern="\d{6}"
+                    title="Enter your 6-digit BHU Enrollment Number (numbers only)"
                     value={enrollmentNo}
-                    onChange={(e) => setEnrollmentNo(e.target.value)}
-                    placeholder="e.g., 2425ISC042"
-                    className={`${inputClass} font-mono uppercase`}
+                    onChange={(e) => setEnrollmentNo(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="e.g., 452189"
+                    className={`${inputClass} font-mono tabular-nums`}
                   />
                 </div>
 
@@ -653,8 +663,8 @@ export function EventRegistrationPage() {
                       </p>
                       <p className="text-xs text-slate-400">
                         {event.slug === 'mehndi'
-                          ? 'Add your partner/subject on whose hand Mehndi will be applied. Both Full Name and BHU Enrollment / Roll No. are compulsory.'
-                          : 'Add student accompanists (instrumentalist, sound/mic cue, props/makeup helper). Both Full Name and BHU Enrollment / Roll No. are compulsory for every accompanist.'}
+                          ? 'Add your partner/subject on whose hand Mehndi will be applied. Both Full Name and 6-digit BHU Enrollment No. are compulsory.'
+                          : 'Add student accompanists (instrumentalist, sound/mic cue, props/makeup helper). Both Full Name and 6-digit BHU Enrollment No. are compulsory for every accompanist.'}
                       </p>
                     </div>
                     {accompanists.length < maxAccompanists && (
@@ -689,16 +699,23 @@ export function EventRegistrationPage() {
                           />
                           <input
                             type="text"
+                            inputMode="numeric"
                             required
-                            minLength={3}
-                            maxLength={40}
-                            pattern="[A-Za-z0-9\-/]+"
-                            title="Compulsory: Enter a valid BHU Enrollment / Roll Number"
+                            minLength={6}
+                            maxLength={6}
+                            pattern="\d{6}"
+                            title="Compulsory: Enter 6-digit BHU Enrollment Number (numbers only)"
                             value={acc.enrollmentNo}
-                            onChange={(e) => updateAccompanist(idx, 'enrollmentNo', e.target.value)}
-                            placeholder="BHU Enrollment / Roll No. *"
-                            aria-label={`Accompanist ${idx + 1} BHU Enrollment Number`}
-                            className={`sm:col-span-4 font-mono uppercase ${inputClass}`}
+                            onChange={(e) =>
+                              updateAccompanist(
+                                idx,
+                                'enrollmentNo',
+                                e.target.value.replace(/\D/g, '').slice(0, 6)
+                              )
+                            }
+                            placeholder="6-digit Enrollment No. *"
+                            aria-label={`Accompanist ${idx + 1} 6-digit BHU Enrollment Number`}
+                            className={`sm:col-span-4 font-mono tabular-nums ${inputClass}`}
                           />
                           <div className="sm:col-span-3 flex items-center gap-2">
                             <input

@@ -44,6 +44,7 @@ import { getTurnstileConfigError, getTurnstileSiteKey, verifyTurnstileToken } fr
 import { writeAuditLog } from './audit.ts';
 import {
   BHU_EMAIL_RE,
+  BHU_ENROLLMENT_RE,
   EMAIL_RE,
   PHONE_RE,
   VALID_ANNOUNCEMENT_TAGS,
@@ -249,8 +250,10 @@ export function createApiApp() {
     if (!PHONE_RE.test(rawPhone) || digitsOnly.length < 10 || digitsOnly.length > 13) {
       return res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
     }
-    if (enrollmentNo.length < 3 || !/^[A-Z0-9\-/]+$/.test(enrollmentNo)) {
-      return res.status(400).json({ error: 'Please enter a valid BHU Enrollment / Roll Number.' });
+    if (!BHU_ENROLLMENT_RE.test(enrollmentNo)) {
+      return res
+        .status(400)
+        .json({ error: 'Please enter a valid 6-digit BHU Enrollment Number (numbers only).' });
     }
     if (department.length < 2) {
       return res.status(400).json({ error: 'Please select your department.' });
@@ -309,9 +312,9 @@ export function createApiApp() {
             error: 'Each accompanist must include a full name (at least 2 characters).',
           });
         }
-        if (!aRoll || !/^[A-Z0-9\-/]{3,40}$/.test(aRoll)) {
+        if (!aRoll || !BHU_ENROLLMENT_RE.test(aRoll)) {
           return res.status(400).json({
-            error: `BHU Enrollment / Roll Number is compulsory for accompanist "${aName}".`,
+            error: `A valid 6-digit BHU Enrollment Number (numbers only) is compulsory for accompanist "${aName}".`,
           });
         }
         parsedAccompanists.push({ name: aName, enrollmentNo: aRoll, role: aRole });
