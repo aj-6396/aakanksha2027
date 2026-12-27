@@ -57,29 +57,7 @@ create index if not exists idx_audit_logs_created on public.audit_logs (created_
 alter table public.audit_logs enable row level security;
 revoke all on table public.audit_logs from anon, authenticated;
 
--- 3. Hashed one-time email verification codes for @bhu.ac.in registrations
-create table if not exists public.email_verifications (
-  id bigint generated always as identity primary key,
-  email text not null,
-  event_slug text not null,
-  code_hash text not null,
-  salt text not null,
-  expires_at timestamptz not null,
-  attempts integer not null default 0,
-  resend_count integer not null default 0,
-  verified_at timestamptz,
-  consumed_at timestamptz,
-  last_sent_at timestamptz not null default now(),
-  created_at timestamptz not null default now()
-);
-
-create index if not exists idx_email_verifications_lookup
-  on public.email_verifications (email, event_slug, created_at desc);
-
-alter table public.email_verifications enable row level security;
-revoke all on table public.email_verifications from anon, authenticated;
-
--- 4. Database-backed rate limiting (shared-store safe for serverless & campus IPs)
+-- 3. Database-backed rate limiting (shared-store safe for serverless & campus IPs)
 create table if not exists public.rate_limits (
   rate_key text primary key,
   count integer not null default 0,

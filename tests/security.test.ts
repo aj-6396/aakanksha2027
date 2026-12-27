@@ -13,7 +13,6 @@ type TableName =
   | 'contact_messages'
   | 'organizers'
   | 'audit_logs'
-  | 'email_verifications'
   | 'rate_limits';
 
 interface MockDbState {
@@ -26,10 +25,8 @@ interface MockDbState {
   contact_messages: Record<string, unknown>[];
   organizers: Record<string, unknown>[];
   audit_logs: Record<string, unknown>[];
-  email_verifications: Record<string, unknown>[];
   rate_limits: Map<string, { count: number; reset_at: number }>;
   passwords: Map<string, string>;
-  sentEmails: { to: string; code: string; eventTitle: string }[];
   invitedEmails: { email: string; redirectTo?: string }[];
   signedOutUserIds: string[];
   bannedUsers: Map<string, string>;
@@ -47,10 +44,8 @@ const mockState = vi.hoisted((): MockDbState => ({
   contact_messages: [],
   organizers: [],
   audit_logs: [],
-  email_verifications: [],
   rate_limits: new Map(),
   passwords: new Map(),
-  sentEmails: [],
   invitedEmails: [],
   signedOutUserIds: [],
   bannedUsers: new Map(),
@@ -62,7 +57,6 @@ const mockState = vi.hoisted((): MockDbState => ({
     sponsors: 100,
     contact_messages: 100,
     audit_logs: 100,
-    email_verifications: 100,
   },
 }));
 
@@ -342,16 +336,6 @@ vi.mock('../server/turnstile.ts', async () => {
   };
 });
 
-vi.mock('../server/mailer.ts', async () => {
-  const actual = await vi.importActual<typeof import('../server/mailer.ts')>('../server/mailer.ts');
-  return {
-    ...actual,
-    sendVerificationOtpEmail: async (params: { to: string; code: string; eventTitle: string }) => {
-      mockState.sentEmails.push(params);
-    },
-  };
-});
-
 import { createApiApp } from '../server/api.ts';
 import { getSessionSecret, signOrganizerToken } from '../server/auth.ts';
 
@@ -577,9 +561,7 @@ function seedDefaultFixtures() {
     ['coord@bhu.ac.in', 'CoordSecurePass!2027'],
   ]);
   mockState.audit_logs = [];
-  mockState.email_verifications = [];
   mockState.rate_limits = new Map();
-  mockState.sentEmails = [];
   mockState.invitedEmails = [];
   mockState.signedOutUserIds = [];
   mockState.bannedUsers = new Map();
@@ -599,11 +581,6 @@ describe('Phase 1 Security & Access Controls', () => {
       SESSION_SECRET: 'test-session-secret-with-more-than-32-chars',
       VITE_TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
       TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
-      SMTP_HOST: 'smtp.example.com',
-      SMTP_PORT: '587',
-      SMTP_USER: 'noreply@example.com',
-      SMTP_PASS: 'smtp-pass',
-      SMTP_FROM: 'AAKANKSHA <noreply@example.com>',
     };
     seedDefaultFixtures();
   });
@@ -795,56 +772,9 @@ describe('Phase 1 Security & Access Controls', () => {
     expect(actions).toContain('registration.export_csv');
   });
 
-  it('requires Turnstile + valid hashed 6-digit @bhu.ac.in OTP before saving a registration', async () => {
+  it('enforces Cloudflare Turnstile and @bhu.ac.in validation on registration without requiring email OTP', async () => {
     const app = createApiApp();
 
-    // Reject non-BHU email
-    const nonBhuOtp = await sendAppRequest(app, 'POST', '/api/registrations/send-otp', {
-      body: {
-        eventSlug: 'classical-vocal-solo',
-        email: 'student@gmail.com',
-        turnstileToken: 'ok-token',
-      },
-    });
-    expect(nonBhuOtp.status).toBe(400);
-
-    // Reject failed Turnstile
-    const badTurnstile = await sendAppRequest(app, 'POST', '/api/registrations/send-otp', {
-      body: {
-        eventSlug: 'classical-vocal-solo',
-        email: 'ananya@bhu.ac.in',
-        turnstileToken: 'bad-token',
-      },
-    });
-    expect(badTurnstile.status).toBe(400);
-
-    // Send OTP cleanly
-    const sendOtp = await sendAppRequest(app, 'POST', '/api/registrations/send-otp', {
-      body: {
-        eventSlug: 'classical-vocal-solo',
-        email: 'ananya@bhu.ac.in',
-        turnstileToken: 'ok-token',
-      },
-    });
-    expect(sendOtp.status).toBe(200);
-    expect(mockState.sentEmails).toHaveLength(1);
-    const code = mockState.sentEmails[0].code;
-    expect(code).toMatch(/^[0-9]{6}$/);
-
-    // Verify stored OTP is hashed, not plaintext
-    expect(mockState.email_verifications[0].code_hash).not.toBe(code);
-
-    // Immediate resend hits 45s cooldown
-    const rapidResend = await sendAppRequest(app, 'POST', '/api/registrations/send-otp', {
-      body: {
-        eventSlug: 'classical-vocal-solo',
-        email: 'ananya@bhu.ac.in',
-        turnstileToken: 'ok-token',
-      },
-    });
-    expect(rapidResend.status).toBe(429);
-
-    // Wrong code attempt fails and increments attempt counter
     const basePayload = {
       eventSlug: 'classical-vocal-solo',
       fullName: 'Ananya Mishra',
@@ -859,86 +789,80 @@ describe('Phase 1 Security & Access Controls', () => {
       turnstileToken: 'ok-token',
     };
 
-    const wrongCodeRes = await sendAppRequest(app, 'POST', '/api/registrations', {
-      body: { ...basePayload, verificationCode: '000000' },
+    // Reject missing or failed Cloudflare Turnstile token
+    const missingTurnstile = await sendAppRequest(app, 'POST', '/api/registrations', {
+      body: { ...basePayload, turnstileToken: '' },
     });
-    expect(wrongCodeRes.status).toBe(400);
-    expect(mockState.email_verifications[0].attempts).toBe(1);
+    expect(missingTurnstile.status).toBe(400);
 
-    // Valid code saves registration and consumes OTP
+    const badTurnstile = await sendAppRequest(app, 'POST', '/api/registrations', {
+      body: { ...basePayload, turnstileToken: 'bad-token' },
+    });
+    expect(badTurnstile.status).toBe(400);
+
+    // Reject non-BHU email even with valid Turnstile token
+    const nonBhuRes = await sendAppRequest(app, 'POST', '/api/registrations', {
+      body: { ...basePayload, email: 'student@gmail.com' },
+    });
+    expect(nonBhuRes.status).toBe(400);
+
+    // Valid Turnstile + @bhu.ac.in saves registration directly
     const validRes = await sendAppRequest(app, 'POST', '/api/registrations', {
-      body: { ...basePayload, verificationCode: code },
+      body: basePayload,
     });
     expect(validRes.status).toBe(201);
     expect(validRes.body.registration.registrationCode).toMatch(/^AAK27-MUS01-/);
-    expect(mockState.email_verifications[0].consumed_at).toBeTruthy();
-
-    // Expired OTP is rejected even if unused
-    mockState.email_verifications.push({
-      id: 999,
-      email: 'expired@bhu.ac.in',
-      event_slug: 'classical-vocal-solo',
-      code_hash: 'deadbeef',
-      salt: 'salt',
-      expires_at: new Date(Date.now() - 60_000).toISOString(),
-      attempts: 0,
-      resend_count: 0,
-      consumed_at: null,
-      last_sent_at: new Date(Date.now() - 600_000).toISOString(),
-      created_at: new Date(Date.now() - 600_000).toISOString(),
-    });
-    const expiredRes = await sendAppRequest(app, 'POST', '/api/registrations', {
-      body: {
-        ...basePayload,
-        email: 'expired@bhu.ac.in',
-        enrollmentNo: '2425ISC099',
-        verificationCode: '123456',
-      },
-    });
-    expect(expiredRes.status).toBe(400);
-    expect(expiredRes.body.error).toMatch(/expired/i);
   });
 
-  it('does not block student B when student A hits OTP limits from the same campus IP', async () => {
+  it('does not block student B when student A hits rate limits from the same campus IP', async () => {
     const app = createApiApp();
     const sharedCampusIp = '103.55.10.2';
 
-    // Exhaust per-email limit for student A (cooldown cleared in mock DB to simulate 5 rapid cycles)
+    // Exhaust per-email contact rate limit (max 5 per 15 min) for student A
     for (let i = 0; i < 5; i += 1) {
-      mockState.email_verifications = [];
-      const r = await sendAppRequest(app, 'POST', '/api/registrations/send-otp', {
+      const r = await sendAppRequest(app, 'POST', '/api/contact', {
         headers: { 'x-forwarded-for': sharedCampusIp },
         body: {
-          eventSlug: 'classical-vocal-solo',
+          name: 'Student A',
           email: 'studenta@bhu.ac.in',
+          subject: 'Schedule Question',
+          message: 'Asking about reporting time.',
           turnstileToken: 'ok-token',
         },
       });
-      expect(r.status).toBe(200);
+      expect(r.status).toBe(201);
     }
 
-    // 6th try for student A hits email rate limit (max 5 per 15 min)
-    mockState.email_verifications = [];
-    const blockedA = await sendAppRequest(app, 'POST', '/api/registrations/send-otp', {
+    const blockedA = await sendAppRequest(app, 'POST', '/api/contact', {
       headers: { 'x-forwarded-for': sharedCampusIp },
       body: {
-        eventSlug: 'classical-vocal-solo',
+        name: 'Student A',
         email: 'studenta@bhu.ac.in',
+        subject: 'Another Question',
+        message: 'Checking rate limits.',
         turnstileToken: 'ok-token',
       },
     });
     expect(blockedA.status).toBe(429);
 
-    // Student B on the exact same campus IP still gets their OTP cleanly
-    const allowedB = await sendAppRequest(app, 'POST', '/api/registrations/send-otp', {
+    // Student B on the exact same campus IP still submits cleanly
+    const allowedB = await sendAppRequest(app, 'POST', '/api/registrations', {
       headers: { 'x-forwarded-for': sharedCampusIp },
       body: {
         eventSlug: 'classical-vocal-solo',
+        fullName: 'Student B',
         email: 'studentb@bhu.ac.in',
+        phone: '9876543211',
+        enrollmentNo: '2425ISC088',
+        department: 'Chemistry',
+        courseYear: 'B.Sc. Year 2',
+        participationMode: 'Solo',
+        teamName: '',
+        teamMembers: [],
         turnstileToken: 'ok-token',
       },
     });
-    expect(allowedB.status).toBe(200);
+    expect(allowedB.status).toBe(201);
   });
 
   it('hides team phone numbers in public API unless show_phone is true, while exposing them to organizers', async () => {

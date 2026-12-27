@@ -90,12 +90,11 @@ describe.skipIf(!hasTestSupabase)('Supabase RLS & Phone Privacy Integration (non
     expect(visibleRow?.phone).toBe('9999900002');
   });
 
-  it('blocks anonymous public access to registrations, organizers, audit_logs, email_verifications, rate_limits, and contact_messages', async () => {
+  it('blocks anonymous public access to registrations, organizers, audit_logs, rate_limits, and contact_messages', async () => {
     const tables = [
       'registrations',
       'organizers',
       'audit_logs',
-      'email_verifications',
       'rate_limits',
       'contact_messages',
     ];

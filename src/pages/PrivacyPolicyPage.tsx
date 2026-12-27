@@ -35,7 +35,7 @@ export function PrivacyPolicyPage() {
               <strong className="text-white">Contact Helpdesk Inquiries:</strong> Name, email address, subject, and message submitted through the <Link to="/contact" className="text-amber-300 underline">Contact Page</Link>.
             </li>
             <li>
-              <strong className="text-white">Verification & Security Telemetry:</strong> One-time 6-digit <code className="text-amber-300">@bhu.ac.in</code> verification code hashes (valid for 10 minutes), Cloudflare Turnstile anti-bot tokens, privacy/cookie preference state (<code className="text-amber-300">aakanksha_consent_v1</code>), and IP/email rate-limit counters.
+              <strong className="text-white">Verification & Security Telemetry:</strong> Cloudflare Turnstile anti-bot tokens, privacy/cookie preference state (<code className="text-amber-300">aakanksha_consent_v1</code>), and rate-limit counters required to prevent automated abuse.
             </li>
           </ul>
         </section>
@@ -56,7 +56,7 @@ export function PrivacyPolicyPage() {
             Registration, schedule, announcement, and contact records are stored in a secured <strong>Supabase PostgreSQL</strong> database protected by Row Level Security (RLS) policies:
           </p>
           <ul className="list-disc list-inside space-y-1.5">
-            <li>Private tables (<code className="text-amber-300">registrations</code>, <code className="text-amber-300">contact_messages</code>, <code className="text-amber-300">email_verifications</code>, <code className="text-amber-300">organizers</code>, <code className="text-amber-300">audit_logs</code>, and <code className="text-amber-300">rate_limits</code>) block public anonymous reads and writes.</li>
+            <li>Private tables (<code className="text-amber-300">registrations</code>, <code className="text-amber-300">contact_messages</code>, <code className="text-amber-300">organizers</code>, <code className="text-amber-300">audit_logs</code>, and <code className="text-amber-300">rate_limits</code>) block public anonymous reads and writes.</li>
             <li>Coordinator phone numbers in <code className="text-amber-300">team_members</code> remain hidden from public pages and APIs by default unless explicitly marked public (<code className="text-amber-300">show_phone</code>).</li>
             <li>Only authenticated Festival Admins and Superadmins (signed in via individual Supabase Auth accounts) can view participant rosters, mark attendance, record scores, or export event CSV sheets. All organizer changes and exports are logged for Superadmin audit review.</li>
             <li>Public API endpoints do not expose personal student registration details, live participant lists, or internal judge scores without official organizer clearance.</li>

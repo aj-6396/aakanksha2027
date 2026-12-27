@@ -102,24 +102,6 @@ export function verifyOrganizerToken(token: string): TokenPayload | null {
   }
 }
 
-export function generateOtpCode(): string {
-  return String(crypto.randomInt(100000, 1000000));
-}
-
-export function hashOtpCode(
-  email: string,
-  eventSlug: string,
-  code: string,
-  salt: string
-): string | null {
-  const secret = getSessionSecret();
-  if (!secret) return null;
-  return crypto
-    .createHmac('sha256', secret)
-    .update(`${email.trim().toLowerCase()}|${eventSlug.trim()}|${salt}|${code.trim()}`)
-    .digest('hex');
-}
-
 export async function checkDbRateLimit(
   client: SupabaseClient,
   key: string,

@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import express, { Request, Response } from 'express';
 import dotenv from 'dotenv';
 import {
@@ -31,17 +30,13 @@ import {
   AuthenticatedOrganizer,
   checkDbRateLimit,
   extractClientIp,
-  generateOtpCode,
   getSessionSecret,
-  hashOtpCode,
   isProductionEnv,
   requireAdmin,
   requireSuperadmin,
   signOrganizerToken,
-  timingSafeCompareStrings,
 } from './auth.ts';
 import { getTurnstileConfigError, getTurnstileSiteKey, verifyTurnstileToken } from './turnstile.ts';
-import { getSmtpConfigError, sendVerificationOtpEmail } from './mailer.ts';
 import { writeAuditLog } from './audit.ts';
 import {
   BHU_EMAIL_RE,
@@ -187,158 +182,8 @@ export function createApiApp() {
     return res.json({ events });
   });
 
-  app.post('/api/registrations/send-otp', async (req: Request, res: Response) => {
-    if (!supabaseAdmin) return missingSecretResponse(res);
-    if (!getSessionSecret()) {
-      return res.status(503).json({ error: 'SESSION_SECRET is missing on the server.' });
-    }
-    const turnstileErr = getTurnstileConfigError();
-    if (turnstileErr) return res.status(503).json({ error: turnstileErr });
-    const smtpErr = getSmtpConfigError();
-    if (smtpErr) return res.status(503).json({ error: smtpErr });
-
-    const body = req.body as Record<string, unknown>;
-    const eventSlug = cleanText(body.eventSlug, 64);
-    const email = cleanText(body.email, 120).toLowerCase();
-    const turnstileToken = typeof body.turnstileToken === 'string' ? body.turnstileToken : '';
-    const ip = extractClientIp(req);
-
-    if (!eventSlug || !BHU_EMAIL_RE.test(email)) {
-      return res.status(400).json({
-        error: 'Please enter a valid @bhu.ac.in email address and select an event.',
-      });
-    }
-
-    const human = await verifyTurnstileToken(turnstileToken, ip);
-    if (!human.success) {
-      return res.status(400).json({ error: human.error || 'Verification check failed.' });
-    }
-
-    const allowed = await enforceDbRateLimits(req, res, [
-      { key: `otp:target:${email}:${eventSlug}`, max: 5, windowSeconds: 900 },
-      { key: `otp:ip:${ip}`, max: 120, windowSeconds: 900 },
-    ]);
-    if (!allowed) return;
-
-    const { data: eventData, error: eventErr } = await supabaseAdmin
-      .from('events')
-      .select('slug, title, registration_open')
-      .eq('slug', eventSlug)
-      .maybeSingle();
-
-    if (eventErr) {
-      return res.status(500).json({ error: 'Unable to verify event details.' });
-    }
-    const eventRow = eventData as { slug: string; title: string; registration_open: boolean } | null;
-    if (!eventRow) {
-      return res.status(400).json({ error: 'Selected event was not found.' });
-    }
-    if (!eventRow.registration_open) {
-      return res
-        .status(403)
-        .json({ error: `Registrations for ${eventRow.title} are currently closed.` });
-    }
-
-    const { data: existingReg } = await supabaseAdmin
-      .from('registrations')
-      .select('registration_code')
-      .eq('event_slug', eventSlug)
-      .eq('email', email)
-      .maybeSingle();
-    if (existingReg) {
-      return res.status(409).json({
-        error: `This email is already registered for ${eventRow.title} (Ref: ${existingReg.registration_code}).`,
-      });
-    }
-
-    const { data: recentOtp } = await supabaseAdmin
-      .from('email_verifications')
-      .select('id, resend_count, last_sent_at, created_at')
-      .eq('email', email)
-      .eq('event_slug', eventSlug)
-      .is('consumed_at', null)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    const prev = recentOtp as {
-      id: number;
-      resend_count: number;
-      last_sent_at: string;
-      created_at: string;
-    } | null;
-
-    let nextResendCount = 0;
-    if (prev) {
-      const elapsedMs = Date.now() - new Date(prev.last_sent_at).getTime();
-      if (elapsedMs < 45_000) {
-        const waitSec = Math.ceil((45_000 - elapsedMs) / 1000);
-        return res.status(429).json({
-          error: `Please wait ${waitSec} seconds before requesting another verification code.`,
-        });
-      }
-      const windowMs = Date.now() - new Date(prev.created_at).getTime();
-      if (windowMs < 15 * 60_000) {
-        if (prev.resend_count >= 4) {
-          return res.status(429).json({
-            error: 'Verification code resend limit reached. Please try again after 15 minutes.',
-          });
-        }
-        nextResendCount = prev.resend_count + 1;
-      }
-    }
-
-    const code = generateOtpCode();
-    const salt = crypto.randomBytes(16).toString('hex');
-    const codeHash = hashOtpCode(email, eventSlug, code, salt);
-    if (!codeHash) {
-      return res.status(503).json({ error: 'SESSION_SECRET is missing on the server.' });
-    }
-
-    const nowIso = new Date().toISOString();
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-
-    const { data: insertedOtp, error: otpInsertErr } = await supabaseAdmin
-      .from('email_verifications')
-      .insert({
-        email,
-        event_slug: eventSlug,
-        code_hash: codeHash,
-        salt,
-        expires_at: expiresAt,
-        attempts: 0,
-        resend_count: nextResendCount,
-        last_sent_at: nowIso,
-      })
-      .select('id')
-      .single();
-
-    if (otpInsertErr || !insertedOtp) {
-      return res.status(500).json({ error: 'Unable to create verification challenge.' });
-    }
-
-    try {
-      await sendVerificationOtpEmail({ to: email, code, eventTitle: eventRow.title });
-    } catch {
-      await supabaseAdmin.from('email_verifications').delete().eq('id', (insertedOtp as { id: number }).id);
-      return res.status(502).json({
-        error: 'Could not send verification email right now. Please try again shortly.',
-      });
-    }
-
-    return res.json({
-      ok: true,
-      expiresInMinutes: 10,
-      cooldownSeconds: 45,
-      message: `A 6-digit verification code was sent to ${email}. It expires in 10 minutes.`,
-    });
-  });
-
   app.post('/api/registrations', async (req: Request, res: Response) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
-    if (!getSessionSecret()) {
-      return res.status(503).json({ error: 'SESSION_SECRET is missing on the server.' });
-    }
     const turnstileErr = getTurnstileConfigError();
     if (turnstileErr) return res.status(503).json({ error: turnstileErr });
 
@@ -353,7 +198,6 @@ export function createApiApp() {
     const teamName = cleanText(body.teamName, 80);
     const entryDetails = cleanText(body.entryDetails, 300);
     const accompaniment = cleanText(body.accompaniment, 200);
-    const verificationCode = cleanText(body.verificationCode, 12);
     const turnstileToken = typeof body.turnstileToken === 'string' ? body.turnstileToken : '';
     const ip = extractClientIp(req);
 
@@ -395,11 +239,6 @@ export function createApiApp() {
     if (!BHU_EMAIL_RE.test(email)) {
       return res.status(400).json({
         error: 'Only official @bhu.ac.in email addresses are allowed for registration.',
-      });
-    }
-    if (!/^[0-9]{6}$/.test(verificationCode)) {
-      return res.status(400).json({
-        error: 'Please enter the 6-digit verification code sent to your @bhu.ac.in email.',
       });
     }
     const digitsOnly = rawPhone.replace(/\D/g, '');
@@ -455,78 +294,6 @@ export function createApiApp() {
     if (existing) {
       return res.status(409).json({
         error: `This email is already registered for ${event.title} (Ref: ${existing.registration_code}).`,
-      });
-    }
-
-    // Verify latest unconsumed OTP challenge for this (email, eventSlug)
-    const { data: otpData, error: otpFetchErr } = await supabaseAdmin
-      .from('email_verifications')
-      .select('*')
-      .eq('email', email)
-      .eq('event_slug', event.slug)
-      .is('consumed_at', null)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (otpFetchErr || !otpData) {
-      return res.status(400).json({
-        error: 'Please request a verification code for your @bhu.ac.in email before submitting.',
-      });
-    }
-
-    const otpRow = otpData as {
-      id: number;
-      code_hash: string;
-      salt: string;
-      expires_at: string;
-      attempts: number;
-    };
-
-    if (new Date(otpRow.expires_at).getTime() <= Date.now()) {
-      return res.status(400).json({
-        error: 'Verification code has expired. Please request a new code.',
-      });
-    }
-
-    if (otpRow.attempts >= 5) {
-      return res.status(429).json({
-        error: 'Too many invalid verification attempts. Please request a new verification code.',
-      });
-    }
-
-    const candidateHash = hashOtpCode(email, event.slug, verificationCode, otpRow.salt);
-    if (!candidateHash || !timingSafeCompareStrings(candidateHash, otpRow.code_hash)) {
-      const nextAttempts = otpRow.attempts + 1;
-      await supabaseAdmin
-        .from('email_verifications')
-        .update({ attempts: nextAttempts })
-        .eq('id', otpRow.id);
-      const remaining = Math.max(0, 5 - nextAttempts);
-      return res.status(400).json({
-        error:
-          remaining > 0
-            ? `Incorrect verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
-            : 'Too many invalid verification attempts. Please request a new verification code.',
-      });
-    }
-
-    const nowIso = new Date().toISOString();
-    const { data: consumedRow, error: consumeErr } = await supabaseAdmin
-      .from('email_verifications')
-      .update({
-        attempts: otpRow.attempts + 1,
-        verified_at: nowIso,
-        consumed_at: nowIso,
-      })
-      .eq('id', otpRow.id)
-      .is('consumed_at', null)
-      .select('id')
-      .maybeSingle();
-
-    if (consumeErr || !consumedRow) {
-      return res.status(409).json({
-        error: 'This verification code has already been used. Please request a new code.',
       });
     }
 
