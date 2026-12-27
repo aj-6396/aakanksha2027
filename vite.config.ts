@@ -9,11 +9,17 @@ export default defineConfig(({mode}) => {
   const publicSupabaseUrl = env.VITE_SUPABASE_URL || env.SUPABASE_URL || '';
   const publicSupabaseKey =
     env.VITE_SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY || '';
+  const isProdMode = mode === 'production';
+  const publicTurnstileSiteKey =
+    env.VITE_TURNSTILE_SITE_KEY ||
+    env.TURNSTILE_SITE_KEY ||
+    (isProdMode ? '' : '1x00000000000000000000AA');
 
   return {
     define: {
       __AAKANKSHA_SUPABASE_URL__: JSON.stringify(publicSupabaseUrl),
       __AAKANKSHA_SUPABASE_KEY__: JSON.stringify(publicSupabaseKey),
+      __AAKANKSHA_TURNSTILE_SITE_KEY__: JSON.stringify(publicTurnstileSiteKey),
     },
     plugins: [
       react(),
