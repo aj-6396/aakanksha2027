@@ -26,6 +26,9 @@ export interface RegistrationRecord {
   teamMembers: string[];
   entryDetails: string;
   accompaniment: string;
+  instagramId?: string;
+  hasPhoto?: boolean;
+  driveFileUrl?: string;
   attendance: 'Pending' | 'Present' | 'Absent';
   score: string;
   createdAt: string;
@@ -60,6 +63,8 @@ const EXPORT_COLUMN_OPTIONS = [
   { key: 'teamMembers', label: 'Team Members' },
   { key: 'entryDetails', label: 'Style / Tradition / Track' },
   { key: 'accompaniment', label: 'Accompaniment' },
+  { key: 'instagramId', label: 'Instagram ID' },
+  { key: 'driveFileUrl', label: 'Google Drive Photo' },
   { key: 'attendance', label: 'Attendance' },
   { key: 'score', label: 'Score' },
   { key: 'createdAt', label: 'Registered At (UTC)' },
@@ -96,6 +101,39 @@ export function AdminRegistrationsTab({
   const [scoreDrafts, setScoreDrafts] = useState<Record<number, string>>({});
   const [savingId, setSavingId] = useState<number | null>(null);
   const [savedId, setSavedId] = useState<number | null>(null);
+  const [downloadingPhotoId, setDownloadingPhotoId] = useState<number | null>(null);
+
+  const handleDownloadPhoto = async (row: RegistrationRecord) => {
+    setDownloadingPhotoId(row.id);
+    onError(null);
+    try {
+      const res = await fetch(`/api/admin/registrations/${row.id}/photo`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) return onAuthExpired();
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        return onError(errData.error || `Could not download photo for ${row.fullName}.`);
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get('content-disposition') || '';
+      const match = cd.match(/filename="([^"]+)"/i);
+      const safeFallback = `${row.fullName.replace(/[^a-zA-Z0-9]+/g, '_')}_${row.enrollmentNo}_${row.registrationCode}.jpg`;
+      const filename = match?.[1] || safeFallback;
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      onError('Network error while downloading photo.');
+    } finally {
+      setDownloadingPhotoId(null);
+    }
+  };
 
   const visibleEvents = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -109,7 +147,7 @@ export function AdminRegistrationsTab({
       .map((ev) => {
         if (!q) return ev;
         const filteredUsers = ev.users.filter((u) =>
-          `${u.fullName} ${u.email} ${u.enrollmentNo} ${u.registrationCode} ${u.teamName} ${u.department}`
+          `${u.fullName} ${u.email} ${u.enrollmentNo} ${u.registrationCode} ${u.teamName} ${u.department} ${u.instagramId || ''}`
             .toLowerCase()
             .includes(q)
         );
@@ -477,6 +515,34 @@ export function AdminRegistrationsTab({
                           {row.accompaniment && (
                             <p className="text-slate-300">Accomp: {row.accompaniment}</p>
                           )}
+                          {row.instagramId && (
+                            <p className="text-fuchsia-300">IG: {row.instagramId}</p>
+                          )}
+                          {(row.hasPhoto || row.driveFileUrl) && (
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              {row.hasPhoto && (
+                                <button
+                                  type="button"
+                                  disabled={downloadingPhotoId === row.id}
+                                  onClick={() => void handleDownloadPhoto(row)}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-amber-400/15 text-amber-300 border border-amber-400/35 hover:bg-amber-400/25 disabled:opacity-60"
+                                >
+                                  <Download className="w-3 h-3" />
+                                  {downloadingPhotoId === row.id ? 'Downloading...' : 'Download Photo'}
+                                </button>
+                              )}
+                              {row.driveFileUrl && (
+                                <a
+                                  href={row.driveFileUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[11px] text-sky-300 underline"
+                                >
+                                  Drive Copy
+                                </a>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         <div className="grid grid-cols-2 gap-2 pt-1">
@@ -586,6 +652,36 @@ export function AdminRegistrationsTab({
                               )}
                               {row.accompaniment && (
                                 <p className="text-slate-400 mt-0.5">Accomp: {row.accompaniment}</p>
+                              )}
+                              {row.instagramId && (
+                                <p className="text-fuchsia-300 mt-0.5">IG: {row.instagramId}</p>
+                              )}
+                              {(row.hasPhoto || row.driveFileUrl) && (
+                                <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                                  {row.hasPhoto && (
+                                    <button
+                                      type="button"
+                                      disabled={downloadingPhotoId === row.id}
+                                      onClick={() => void handleDownloadPhoto(row)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-amber-400/15 text-amber-300 border border-amber-400/35 hover:bg-amber-400/25 disabled:opacity-60"
+                                    >
+                                      <Download className="w-3 h-3" />
+                                      {downloadingPhotoId === row.id
+                                        ? 'Downloading...'
+                                        : 'Download Photo'}
+                                    </button>
+                                  )}
+                                  {row.driveFileUrl && (
+                                    <a
+                                      href={row.driveFileUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-[11px] text-sky-300 underline"
+                                    >
+                                      Drive
+                                    </a>
+                                  )}
+                                </div>
                               )}
                             </td>
                             <td className="py-3 px-4 whitespace-nowrap">

@@ -35,6 +35,9 @@ export interface RegistrationReceipt {
   teamMembers: string[];
   entryDetails: string;
   accompaniment: string;
+  instagramId?: string;
+  hasPhoto?: boolean;
+  driveFileUrl?: string;
   createdAt: string;
 }
 
@@ -304,6 +307,20 @@ export function RegistrationConfirmationSlip({
                   {receipt.department} · {receipt.courseYear}
                 </p>
               </div>
+              {receipt.instagramId && (
+                <div>
+                  <p className="print-muted text-xs text-slate-400">Instagram ID</p>
+                  <p className="text-fuchsia-300 font-medium mt-0.5">{receipt.instagramId}</p>
+                </div>
+              )}
+              {receipt.hasPhoto && (
+                <div>
+                  <p className="print-muted text-xs text-slate-400">Entry Photo</p>
+                  <p className="text-emerald-300 font-semibold mt-0.5">
+                    Photo Submitted &amp; Saved ✓
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 

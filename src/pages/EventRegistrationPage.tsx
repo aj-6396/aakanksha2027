@@ -3,13 +3,16 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Calendar,
+  Camera,
   Clock,
   Lock,
   MapPin,
   Pencil,
   Plus,
   Trash2,
+  Upload,
   Users,
+  X,
 } from 'lucide-react';
 import { BHU_DEPARTMENTS, COURSE_YEARS, FESTIVAL_EVENTS } from '../data/events';
 import { useEvents } from '../hooks/useEvents';
@@ -21,6 +24,7 @@ import {
   RegistrationConfirmationSlip,
   type RegistrationReceipt,
 } from '../components/RegistrationConfirmationSlip';
+import { preparePhotoForUpload, type PreparedUploadPhoto } from '../lib/imageUpload';
 
 export function EventRegistrationPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -46,6 +50,9 @@ export function EventRegistrationPage() {
   const [accompanists, setAccompanists] = useState<
     { name: string; enrollmentNo: string; role: string }[]
   >([]);
+  const [instagramId, setInstagramId] = useState('');
+  const [photo, setPhoto] = useState<PreparedUploadPhoto | null>(null);
+  const [photoProcessing, setPhotoProcessing] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
   const [agreed, setAgreed] = useState(false);
@@ -66,6 +73,9 @@ export function EventRegistrationPage() {
     }
     setTeamName('');
     setAccompanists([]);
+    setInstagramId('');
+    setPhoto(null);
+    setPhotoProcessing(false);
     setError(null);
     setReceipt(null);
   }, [slug, event?.participationType, event?.minTeamSize]);
@@ -90,9 +100,25 @@ export function EventRegistrationPage() {
 
   const isOpen = event.registrationOpen !== false;
   const isGroup = event.participationType === 'Group';
+  const isFaceOfFest = event.slug === 'face-of-the-fest';
   const maxAdditionalMembers = Math.max(0, event.maxTeamSize - 1);
   const minAdditionalMembers = Math.max(0, event.minTeamSize - 1);
   const maxAccompanists = Math.max(0, event.maxAccompanists || 0);
+
+  const handlePhotoSelect = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    setPhotoProcessing(true);
+    try {
+      const prepared = await preparePhotoForUpload(file);
+      setPhoto(prepared);
+    } catch (err) {
+      setPhoto(null);
+      setError(err instanceof Error ? err.message : 'Could not load the selected photo.');
+    } finally {
+      setPhotoProcessing(false);
+    }
+  };
 
   const addTeammate = () => {
     if (teamMembers.length < maxAdditionalMembers) {
@@ -152,6 +178,18 @@ export function EventRegistrationPage() {
       return;
     }
 
+    if (isFaceOfFest) {
+      const cleanedIg = instagramId.trim().replace(/^@+/, '');
+      if (!/^[a-zA-Z0-9._]{1,30}$/.test(cleanedIg)) {
+        setError('Please enter a valid Instagram ID / username (e.g., @your_handle).');
+        return;
+      }
+      if (!photo?.dataUrl) {
+        setError('Please upload your Face of the Fest entry photo (JPG, PNG, or WebP).');
+        return;
+      }
+    }
+
     if (maxAccompanists > 0) {
       for (let i = 0; i < accompanists.length; i += 1) {
         const aName = accompanists[i].name.trim();
@@ -195,6 +233,12 @@ export function EventRegistrationPage() {
                   }))
                   .filter((a) => a.name || a.enrollmentNo || a.role)
               : [],
+          ...(isFaceOfFest
+            ? {
+                instagramId: `@${instagramId.trim().replace(/^@+/, '')}`,
+                photo: photo ? { dataUrl: photo.dataUrl, mimeType: photo.mimeType } : undefined,
+              }
+            : {}),
           turnstileToken,
         }),
       });
@@ -488,6 +532,97 @@ export function EventRegistrationPage() {
                   </select>
                 </div>
               </div>
+
+              {isFaceOfFest && (
+                <div className="p-4 rounded-xl bg-black/30 border border-fuchsia-400/25 space-y-4">
+                  <div className="flex items-start gap-2.5">
+                    <Camera className="w-4 h-4 text-fuchsia-300 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-xs font-semibold text-white">
+                        Face of the Fest Submission (Instagram ID &amp; Photo) *
+                      </p>
+                      <p className="text-xs text-slate-400">
+                        Upload 1 original portrait photo (JPG, PNG, or WebP) and provide your Instagram handle for @iscaakanksha feature verification.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label htmlFor="reg-instagram" className="block text-xs font-semibold text-slate-300">
+                      Instagram ID / Username *
+                    </label>
+                    <input
+                      id="reg-instagram"
+                      type="text"
+                      required
+                      maxLength={32}
+                      value={instagramId}
+                      onChange={(e) => setInstagramId(e.target.value.replace(/\s+/g, ''))}
+                      placeholder="e.g., @ananya_isc"
+                      className={inputClass}
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label htmlFor="reg-face-photo" className="block text-xs font-semibold text-slate-300">
+                      Upload Your Photo (JPG / PNG / WebP) *
+                    </label>
+                    {!photo ? (
+                      <label
+                        htmlFor="reg-face-photo"
+                        className="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-white/20 bg-black/40 px-4 py-6 text-center cursor-pointer hover:border-amber-400/50 transition-colors"
+                      >
+                        <Upload className="w-6 h-6 text-amber-300" />
+                        <span className="text-xs font-semibold text-white">
+                          {photoProcessing ? 'Optimizing photo...' : 'Tap or click to choose photo'}
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          Original photo up to 15 MB (automatically optimized for submission)
+                        </span>
+                        <input
+                          id="reg-face-photo"
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={(e) => void handlePhotoSelect(e.target.files?.[0])}
+                          className="sr-only"
+                        />
+                      </label>
+                    ) : (
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3">
+                        <img
+                          src={photo.dataUrl}
+                          alt="Face of the Fest preview"
+                          className="w-24 h-24 rounded-xl object-cover border border-white/15 shrink-0"
+                        />
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p className="text-xs font-semibold text-white truncate">{photo.fileName}</p>
+                          <p className="text-[11px] text-emerald-300">
+                            Ready ({photo.width}×{photo.height} · {(photo.byteSize / 1024).toFixed(0)} KB)
+                          </p>
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            <label className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-white/10 text-white hover:bg-white/15 cursor-pointer">
+                              Change Photo
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                onChange={(e) => void handlePhotoSelect(e.target.files?.[0])}
+                                className="sr-only"
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => setPhoto(null)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-rose-500/20 text-rose-200 hover:bg-rose-500/30"
+                            >
+                              <X className="w-3 h-3" /> Remove
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {isGroup && (
                 <div className="p-4 rounded-xl bg-black/30 border border-white/10 space-y-4">

@@ -30,6 +30,7 @@ interface MockDbState {
   invitedEmails: { email: string; redirectTo?: string }[];
   signedOutUserIds: string[];
   bannedUsers: Map<string, string>;
+  storageObjects: Map<string, Buffer>;
   turnstileShouldPass: boolean;
   nextIds: Record<string, number>;
 }
@@ -49,6 +50,7 @@ const mockState = vi.hoisted((): MockDbState => ({
   invitedEmails: [],
   signedOutUserIds: [],
   bannedUsers: new Map(),
+  storageObjects: new Map(),
   turnstileShouldPass: true,
   nextIds: {
     registrations: 100,
@@ -258,6 +260,23 @@ vi.mock('../server/supabase.ts', async () => {
   const actual = await vi.importActual<typeof import('../server/supabase.ts')>('../server/supabase.ts');
   const mockClient = {
     from: (table: TableName) => createQueryBuilder(table),
+    storage: {
+      from: (bucket: string) => ({
+        upload: async (objectPath: string, data: Buffer) => {
+          mockState.storageObjects.set(`${bucket}/${objectPath}`, Buffer.from(data));
+          return { data: { path: objectPath }, error: null };
+        },
+        download: async (objectPath: string) => {
+          const buf = mockState.storageObjects.get(`${bucket}/${objectPath}`);
+          if (!buf) return { data: null, error: { message: 'Object not found' } };
+          return { data: new Blob([new Uint8Array(buf)]), error: null };
+        },
+        remove: async (paths: string[]) => {
+          for (const p of paths) mockState.storageObjects.delete(`${bucket}/${p}`);
+          return { data: [], error: null };
+        },
+      }),
+    },
     rpc: async (fn: string, params: { p_key: string; p_max: number; p_window_seconds: number }) => {
       if (fn !== 'check_rate_limit') return { data: null, error: { message: 'unknown rpc' } };
       const now = Date.now();
@@ -576,6 +595,7 @@ function seedDefaultFixtures() {
   mockState.invitedEmails = [];
   mockState.signedOutUserIds = [];
   mockState.bannedUsers = new Map();
+  mockState.storageObjects = new Map();
   mockState.turnstileShouldPass = true;
 }
 
@@ -1328,5 +1348,151 @@ describe('Phase 1 Security & Access Controls', () => {
     expect(patchRes.body.event.maxAccompanists).toBe(4);
     expect(patchRes.body.event.allottedMinutes).toBe(12);
     expect(patchRes.body.event.rules).toEqual(['Updated rule 1', 'Updated rule 2']);
+  });
+
+  it('requires Instagram ID + valid photo for Face of the Fest, uploads to Drive webhook, and allows admin photo download with participant name', async () => {
+    const app = createApiApp();
+    mockState.events.push({
+      slug: 'face-of-the-fest',
+      code: 'MSC01',
+      serial_no: 35,
+      title: 'Face of the Fest',
+      category: 'Miscellaneous',
+      category_slug: 'miscellaneous',
+      participation_type: 'Solo',
+      min_team_size: 1,
+      max_team_size: 1,
+      max_accompanists: 0,
+      allotted_minutes: null,
+      schedule_date: 'To Be Announced',
+      schedule_time: 'Online Self-Portrait',
+      phase: 'Finale Week (Grand Finals)',
+      venue: 'Online Contest',
+      image: '/img/gallery/2027/16.jpg',
+      short_description: 'Online self-portrait competition.',
+      extra_field_label: '',
+      extra_field_options: [],
+      accompaniment_label: '',
+      accompaniment_options: [],
+      rules: [],
+      registration_open: true,
+    });
+
+    const validJpegBase64 = Buffer.from([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0xff,
+      0xd9,
+    ]).toString('base64');
+
+    const baseFacePayload = {
+      eventSlug: 'face-of-the-fest',
+      fullName: 'Ananya Mishra',
+      email: 'ananya.face@bhu.ac.in',
+      phone: '9876543210',
+      enrollmentNo: '452189',
+      department: 'Department of Chemistry',
+      courseYear: 'B.Sc. Year 2',
+      turnstileToken: 'ok-token',
+    };
+
+    // Missing Instagram ID rejected
+    expect(
+      (await sendAppRequest(app, 'POST', '/api/registrations', {
+        body: {
+          ...baseFacePayload,
+          instagramId: '',
+          photo: { dataUrl: `data:image/jpeg;base64,${validJpegBase64}` },
+        },
+      })).status
+    ).toBe(400);
+
+    // Invalid non-image bytes rejected
+    expect(
+      (await sendAppRequest(app, 'POST', '/api/registrations', {
+        body: {
+          ...baseFacePayload,
+          instagramId: '@ananya_isc',
+          photo: {
+            dataUrl: `data:image/jpeg;base64,${Buffer.from('not-a-real-image-file').toString('base64')}`,
+          },
+        },
+      })).status
+    ).toBe(400);
+
+    // Configure Google Drive webhook and spy on outgoing Drive upload request
+    process.env.GOOGLE_DRIVE_WEBHOOK_URL = 'https://script.google.com/macros/s/test-webhook/exec';
+    process.env.GOOGLE_DRIVE_WEBHOOK_SECRET = 'drive-hook-secret';
+    let capturedDrivePayload: Record<string, unknown> | null = null;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const targetUrl = String(input);
+      if (targetUrl === process.env.GOOGLE_DRIVE_WEBHOOK_URL) {
+        capturedDrivePayload = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            fileId: 'drive-file-123',
+            webViewLink: 'https://drive.google.com/file/d/drive-file-123/view',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      throw new Error(`Unexpected fetch in test: ${targetUrl}`);
+    });
+
+    try {
+      const okRes = await sendAppRequest(app, 'POST', '/api/registrations', {
+        body: {
+          ...baseFacePayload,
+          instagramId: 'ananya_isc',
+          photo: { dataUrl: `data:image/jpeg;base64,${validJpegBase64}` },
+        },
+      });
+      expect(okRes.status).toBe(201);
+      expect(okRes.body.registration.instagramId).toBe('@ananya_isc');
+      expect(okRes.body.registration.hasPhoto).toBe(true);
+      expect(okRes.body.registration.driveFileUrl).toBe(
+        'https://drive.google.com/file/d/drive-file-123/view'
+      );
+      expect(capturedDrivePayload).not.toBeNull();
+      expect(capturedDrivePayload!.folderId).toBe('1Xzc2yGe2k4AAOHGwV50hK97ILiFaSkym');
+      expect(String(capturedDrivePayload!.filename)).toMatch(
+        /^Ananya_Mishra_452189_AAK27-MSC01-[A-Z0-9]+\.jpg$/
+      );
+    } finally {
+      fetchSpy.mockRestore();
+      delete process.env.GOOGLE_DRIVE_WEBHOOK_URL;
+      delete process.env.GOOGLE_DRIVE_WEBHOOK_SECRET;
+    }
+
+    const savedRow = mockState.registrations.find((r) => r.email === 'ananya.face@bhu.ac.in') as {
+      id: number;
+    };
+    expect(savedRow).toBeDefined();
+
+    // Unauthenticated download rejected
+    expect(
+      (await sendAppRequest(app, 'GET', `/api/admin/registrations/${savedRow.id}/photo`)).status
+    ).toBe(401);
+
+    // Regular organizer downloads photo named after participant
+    const adminLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
+      body: {
+        email: 'coord@bhu.ac.in',
+        password: 'CoordSecurePass!2027',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(adminLogin.status).toBe(200);
+
+    const dlRes = await sendAppRequest(
+      app,
+      'GET',
+      `/api/admin/registrations/${savedRow.id}/photo`,
+      { headers: { Authorization: `Bearer ${adminLogin.body.token}` } }
+    );
+    expect(dlRes.status).toBe(200);
+    expect(dlRes.headers['content-type']).toBe('image/jpeg');
+    expect(String(dlRes.headers['content-disposition'])).toMatch(
+      /^attachment; filename="Ananya_Mishra_452189_AAK27-MSC01-[A-Z0-9]+\.jpg"$/
+    );
   });
 });

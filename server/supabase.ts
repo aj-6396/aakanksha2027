@@ -115,6 +115,10 @@ export interface RegistrationRow {
   team_members: unknown;
   entry_details: string;
   accompaniment: string;
+  instagram_id?: string;
+  photo_storage_path?: string;
+  drive_file_id?: string;
+  drive_file_url?: string;
   attendance: string;
   score: string;
   created_at: string;
@@ -138,6 +142,9 @@ export function serializeRegistration(r: RegistrationRow) {
     teamMembers: asStringArray(r.team_members),
     entryDetails: r.entry_details,
     accompaniment: r.accompaniment,
+    instagramId: r.instagram_id || '',
+    hasPhoto: Boolean(r.photo_storage_path || r.drive_file_id),
+    driveFileUrl: r.drive_file_url || '',
     attendance: r.attendance || 'Pending',
     score: r.score || '',
     createdAt: r.created_at,
@@ -399,7 +406,7 @@ export async function queryRegistrations(
   let query = client
     .from('registrations')
     .select(
-      'id, registration_code, event_slug, event_title, category, full_name, email, phone, enrollment_no, department, course_year, participation_mode, team_name, team_members, entry_details, accompaniment, attendance, score, created_at'
+      'id, registration_code, event_slug, event_title, category, full_name, email, phone, enrollment_no, department, course_year, participation_mode, team_name, team_members, entry_details, accompaniment, instagram_id, photo_storage_path, drive_file_id, drive_file_url, attendance, score, created_at'
     )
     .order('created_at', { ascending: false })
     .order('id', { ascending: false });
@@ -415,7 +422,7 @@ export async function queryRegistrations(
     if (safe) {
       const p = `%${safe}%`;
       query = query.or(
-        `full_name.ilike.${p},email.ilike.${p},enrollment_no.ilike.${p},registration_code.ilike.${p},team_name.ilike.${p},department.ilike.${p}`
+        `full_name.ilike.${p},email.ilike.${p},enrollment_no.ilike.${p},registration_code.ilike.${p},team_name.ilike.${p},department.ilike.${p},instagram_id.ilike.${p}`
       );
     }
   }

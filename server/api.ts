@@ -43,6 +43,13 @@ import {
 import { getTurnstileConfigError, getTurnstileSiteKey, verifyTurnstileToken } from './turnstile.ts';
 import { writeAuditLog } from './audit.ts';
 import {
+  buildParticipantPhotoFilename,
+  detectImageType,
+  downloadPhotoFromGoogleDrive,
+  isGoogleDriveConfigured,
+  uploadPhotoToGoogleDrive,
+} from './drive.ts';
+import {
   BHU_EMAIL_RE,
   BHU_ENROLLMENT_RE,
   EMAIL_RE,
@@ -81,6 +88,8 @@ const EXPORT_COLUMNS: ExportColumnDef[] = [
   { key: 'teamMembers', header: 'Team Members', extract: (_r, _code, members) => members },
   { key: 'entryDetails', header: 'Style / Tradition / Track', extract: (r) => r.entry_details },
   { key: 'accompaniment', header: 'Accompaniment', extract: (r) => r.accompaniment },
+  { key: 'instagramId', header: 'Instagram ID', extract: (r) => r.instagram_id || '' },
+  { key: 'driveFileUrl', header: 'Google Drive Photo', extract: (r) => r.drive_file_url || '' },
   { key: 'attendance', header: 'Attendance', extract: (r) => r.attendance || 'Pending' },
   { key: 'score', header: 'Score', extract: (r) => r.score || '' },
   { key: 'createdAt', header: 'Registered At (UTC)', extract: (r) => r.created_at },
@@ -141,7 +150,14 @@ function getActor(res: Response): AuthenticatedOrganizer {
 export function createApiApp() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '128kb' }));
+  const defaultJsonParser = express.json({ limit: '128kb' });
+  const uploadJsonParser = express.json({ limit: '4mb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/registrations') {
+      return uploadJsonParser(req, res, next);
+    }
+    return defaultJsonParser(req, res, next);
+  });
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -203,6 +219,7 @@ export function createApiApp() {
     const teamName = cleanText(body.teamName, 80);
     const entryDetails = cleanText(body.entryDetails, 300);
     const fallbackAccompaniment = cleanText(body.accompaniment, 200);
+    const rawInstagramInput = cleanText(body.instagramId, 50);
     const turnstileToken = typeof body.turnstileToken === 'string' ? body.turnstileToken : '';
     const ip = extractClientIp(req);
 
@@ -356,6 +373,105 @@ export function createApiApp() {
     }
 
     const registrationCode = `AAK27-${event.code}-${randomCodeSuffix()}`;
+    const isFaceOfFest = event.slug === 'face-of-the-fest';
+
+    let instagramId = rawInstagramInput ? `@${rawInstagramInput.replace(/^@+/, '')}` : '';
+    let photoStoragePath = '';
+    let driveFileId = '';
+    let driveFileUrl = '';
+
+    if (isFaceOfFest) {
+      const handle = rawInstagramInput.replace(/^@+/, '');
+      if (!/^[a-zA-Z0-9._]{1,30}$/.test(handle)) {
+        return res.status(400).json({
+          error: 'Please enter a valid Instagram ID / username (letters, numbers, dots, or underscores).',
+        });
+      }
+      instagramId = `@${handle}`;
+
+      const photoInput = body.photo as { dataUrl?: unknown; base64?: unknown } | undefined;
+      const rawBase64 =
+        typeof photoInput?.dataUrl === 'string'
+          ? photoInput.dataUrl
+          : typeof photoInput?.base64 === 'string'
+          ? photoInput.base64
+          : '';
+      const strippedBase64 = rawBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/i, '').trim();
+      if (!strippedBase64) {
+        return res.status(400).json({
+          error: 'Please upload your photo (JPG, PNG, or WebP) for Face of the Fest.',
+        });
+      }
+
+      const photoBuffer = Buffer.from(strippedBase64, 'base64');
+      if (photoBuffer.length < 12 || photoBuffer.length > 3_200_000) {
+        return res.status(400).json({
+          error: 'Uploaded photo must be a valid image under 3 MB.',
+        });
+      }
+
+      const detected = detectImageType(photoBuffer);
+      if (!detected) {
+        return res.status(400).json({
+          error: 'Only JPG, PNG, or WebP photo files are accepted.',
+        });
+      }
+
+      const photoFilename = buildParticipantPhotoFilename(
+        fullName,
+        enrollmentNo,
+        registrationCode,
+        detected.ext
+      );
+      const targetPath = `registrations/${photoFilename}`;
+
+      const storageBucket = supabaseAdmin.storage?.from('face-of-the-fest');
+      if (storageBucket) {
+        const { error: uploadErr } = await storageBucket.upload(targetPath, photoBuffer, {
+          contentType: detected.mimeType,
+          upsert: false,
+        });
+        if (!uploadErr) {
+          photoStoragePath = targetPath;
+        }
+      }
+
+      if (isGoogleDriveConfigured()) {
+        try {
+          const driveRes = await uploadPhotoToGoogleDrive({
+            buffer: photoBuffer,
+            mimeType: detected.mimeType,
+            filename: photoFilename,
+            participant: {
+              fullName,
+              enrollmentNo,
+              email,
+              instagramId,
+              registrationCode,
+            },
+          });
+          if (driveRes) {
+            driveFileId = driveRes.fileId;
+            driveFileUrl = driveRes.webViewLink;
+          }
+        } catch (err) {
+          if (photoStoragePath && storageBucket?.remove) {
+            await storageBucket.remove([photoStoragePath]).catch(() => undefined);
+          }
+          const msg = err instanceof Error ? err.message : 'Google Drive upload failed.';
+          return res.status(502).json({
+            error: `Unable to save photo to Google Drive (${msg}). Please try again.`,
+          });
+        }
+      }
+
+      if (!photoStoragePath && !driveFileId) {
+        return res.status(503).json({
+          error:
+            'Photo upload storage is not ready yet. Run the latest Supabase migration or configure Google Drive upload settings.',
+        });
+      }
+    }
 
     const { data: inserted, error: insertErr } = await supabaseAdmin
       .from('registrations')
@@ -375,11 +491,21 @@ export function createApiApp() {
         team_members: participationMode === 'Group' ? cleanedMembers : [],
         entry_details: entryDetails,
         accompaniment,
+        instagram_id: instagramId,
+        photo_storage_path: photoStoragePath,
+        drive_file_id: driveFileId,
+        drive_file_url: driveFileUrl,
       })
       .select('*')
       .single();
 
     if (insertErr) {
+      if (photoStoragePath && supabaseAdmin.storage?.from('face-of-the-fest')?.remove) {
+        await supabaseAdmin.storage
+          .from('face-of-the-fest')
+          .remove([photoStoragePath])
+          .catch(() => undefined);
+      }
       if (insertErr.code === '23505') {
         return res.status(409).json({ error: `This email is already registered for ${event.title}.` });
       }
@@ -407,6 +533,9 @@ export function createApiApp() {
         teamMembers: asStringArray(saved.team_members),
         entryDetails: saved.entry_details,
         accompaniment: saved.accompaniment,
+        instagramId: saved.instagram_id || '',
+        hasPhoto: Boolean(saved.photo_storage_path || saved.drive_file_id),
+        driveFileUrl: saved.drive_file_url || '',
         createdAt: saved.created_at,
       },
     });
@@ -920,6 +1049,100 @@ export function createApiApp() {
     } catch {
       return res.status(500).json({ error: 'Unable to fetch registrations.' });
     }
+  });
+
+  app.get('/api/admin/registrations/:id/photo', requireAdmin, async (req, res) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+    const actor = getActor(res);
+    if (
+      !requireOrganizerPermission(
+        res,
+        actor,
+        'canViewRegistrations',
+        'You do not have permission to download participant photos.'
+      )
+    ) {
+      return;
+    }
+
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid registration ID.' });
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from('registrations')
+      .select(
+        'id, registration_code, category, full_name, enrollment_no, photo_storage_path, drive_file_id'
+      )
+      .eq('id', id)
+      .maybeSingle();
+
+    if (error || !data) {
+      return res.status(404).json({ error: 'Registration not found.' });
+    }
+
+    const row = data as {
+      id: number;
+      registration_code: string;
+      category: string;
+      full_name: string;
+      enrollment_no: string;
+      photo_storage_path?: string;
+      drive_file_id?: string;
+    };
+
+    if (!isOrganizerCategoryAllowed(actor, row.category)) {
+      return res.status(403).json({
+        error: `Your account does not have access to ${row.category} entries.`,
+      });
+    }
+
+    if (!row.photo_storage_path && !row.drive_file_id) {
+      return res.status(404).json({ error: 'No uploaded photo found for this registration.' });
+    }
+
+    let fileBuffer: Buffer | null = null;
+    if (row.photo_storage_path && supabaseAdmin.storage?.from('face-of-the-fest')) {
+      const { data: blob, error: dlErr } = await supabaseAdmin.storage
+        .from('face-of-the-fest')
+        .download(row.photo_storage_path);
+      if (!dlErr && blob) {
+        const arr = await blob.arrayBuffer();
+        fileBuffer = Buffer.from(arr);
+      }
+    }
+
+    if (!fileBuffer && row.drive_file_id) {
+      fileBuffer = await downloadPhotoFromGoogleDrive(row.drive_file_id).catch(() => null);
+    }
+
+    if (!fileBuffer || fileBuffer.length === 0) {
+      return res.status(404).json({ error: 'Photo file is unavailable in storage.' });
+    }
+
+    const detected = detectImageType(fileBuffer) || { mimeType: 'image/jpeg', ext: 'jpg' };
+    const downloadFilename = buildParticipantPhotoFilename(
+      row.full_name,
+      row.enrollment_no,
+      row.registration_code,
+      detected.ext
+    );
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor,
+      action: 'registration.download_photo',
+      targetType: 'registration',
+      targetId: String(row.id),
+      details: { registrationCode: row.registration_code, filename: downloadFilename },
+    });
+
+    res.setHeader('Content-Type', detected.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${downloadFilename}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.send(fileBuffer);
   });
 
   app.get('/api/admin/registrations.csv', requireAdmin, async (req, res) => {
