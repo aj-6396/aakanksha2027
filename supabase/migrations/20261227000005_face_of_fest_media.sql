@@ -11,7 +11,7 @@ values (
   'face-of-the-fest',
   'face-of-the-fest',
   false,
-  5242880,
+  52428800,
   array['image/jpeg', 'image/png', 'image/webp']
 )
-on conflict (id) do nothing;
+on conflict (id) do update set file_size_limit = excluded.file_size_limit;

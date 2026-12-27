@@ -95,6 +95,7 @@ export async function uploadPhotoToGoogleDrive(params: {
   buffer: Buffer;
   mimeType: string;
   filename: string;
+  signedDownloadUrl?: string;
   participant: {
     fullName: string;
     enrollmentNo: string;
@@ -107,6 +108,7 @@ export async function uploadPhotoToGoogleDrive(params: {
   const webhookUrl = process.env.GOOGLE_DRIVE_WEBHOOK_URL?.trim();
 
   if (webhookUrl) {
+    const useUrlFetch = Boolean(params.signedDownloadUrl && params.buffer.length > 14_000_000);
     const res = await fetch(webhookUrl, {
       method: 'POST',
       redirect: 'follow',
@@ -116,7 +118,9 @@ export async function uploadPhotoToGoogleDrive(params: {
         folderId,
         filename: params.filename,
         mimeType: params.mimeType,
-        base64Data: params.buffer.toString('base64'),
+        ...(useUrlFetch
+          ? { fileUrl: params.signedDownloadUrl }
+          : { base64Data: params.buffer.toString('base64'), fileUrl: params.signedDownloadUrl || '' }),
         participant: params.participant,
       }),
     });
@@ -142,34 +146,46 @@ export async function uploadPhotoToGoogleDrive(params: {
     process.env.GOOGLE_DRIVE_REFRESH_TOKEN?.trim()
   ) {
     const accessToken = await getOAuthAccessToken();
-    const boundary = `aakanksha_${Date.now()}_${Math.random().toString(16).slice(2)}`;
     const metadataJson = JSON.stringify({
       name: params.filename,
       parents: [folderId],
       description: `AAKANKSHA 2027 Face of the Fest | ${params.participant.fullName} | Roll: ${params.participant.enrollmentNo} | IG: ${params.participant.instagramId} | Code: ${params.participant.registrationCode}`,
     });
 
-    const preamble = Buffer.from(
-      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadataJson}\r\n--${boundary}\r\nContent-Type: ${params.mimeType}\r\n\r\n`,
-      'utf8'
-    );
-    const epilogue = Buffer.from(`\r\n--${boundary}--`, 'utf8');
-    const multipartBody = Buffer.concat([preamble, params.buffer, epilogue]);
-
-    const res = await fetch(
-      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink',
+    // Resumable upload handles uncompressed original photos of any size cleanly
+    const initRes = await fetch(
+      'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,webViewLink',
       {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
-          'Content-Type': `multipart/related; boundary=${boundary}`,
+          'Content-Type': 'application/json; charset=UTF-8',
+          'X-Upload-Content-Type': params.mimeType,
+          'X-Upload-Content-Length': String(params.buffer.length),
         },
-        body: multipartBody,
+        body: metadataJson,
       }
     );
-    const data = (await res.json()) as { id?: string; webViewLink?: string; error?: { message?: string } };
-    if (!res.ok || !data.id) {
-      throw new Error(data.error?.message || `Google Drive API upload failed (${res.status}).`);
+    const uploadLocation = initRes.headers.get('location');
+    if (!initRes.ok || !uploadLocation) {
+      throw new Error(`Google Drive resumable upload init failed (${initRes.status}).`);
+    }
+
+    const putRes = await fetch(uploadLocation, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': params.mimeType,
+        'Content-Length': String(params.buffer.length),
+      },
+      body: new Uint8Array(params.buffer),
+    });
+    const data = (await putRes.json()) as {
+      id?: string;
+      webViewLink?: string;
+      error?: { message?: string };
+    };
+    if (!putRes.ok || !data.id) {
+      throw new Error(data.error?.message || `Google Drive API upload failed (${putRes.status}).`);
     }
     return {
       fileId: data.id,

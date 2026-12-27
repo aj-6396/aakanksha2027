@@ -39,6 +39,8 @@ import {
   requireOrganizerPermission,
   requireSuperadmin,
   signOrganizerToken,
+  signPhotoUploadProof,
+  verifyPhotoUploadProof,
 } from './auth.ts';
 import { getTurnstileConfigError, getTurnstileSiteKey, verifyTurnstileToken } from './turnstile.ts';
 import { writeAuditLog } from './audit.ts';
@@ -201,6 +203,109 @@ export function createApiApp() {
     }
     const events = ((data || []) as EventRow[]).map((row) => serializeEvent(row, 0));
     return res.json({ events });
+  });
+
+  app.post('/api/registrations/photo-upload-url', async (req: Request, res: Response) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+    if (!getSessionSecret()) {
+      return res.status(503).json({ error: 'Server session secret is not configured.' });
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const eventSlug = cleanText(body.eventSlug, 64);
+    const fullName = cleanText(body.fullName, 100);
+    const email = cleanText(body.email, 120).toLowerCase();
+    const enrollmentNo = cleanText(body.enrollmentNo, 40).toUpperCase();
+    const mimeType = cleanText(body.mimeType, 40).toLowerCase();
+    const fileSize = Number(body.fileSize);
+    const ip = extractClientIp(req);
+
+    if (eventSlug !== 'face-of-the-fest') {
+      return res.status(400).json({ error: 'Direct photo upload is only for Face of the Fest.' });
+    }
+    if (fullName.length < 2 || !BHU_EMAIL_RE.test(email) || !BHU_ENROLLMENT_RE.test(enrollmentNo)) {
+      return res.status(400).json({
+        error: 'Enter your full name, @bhu.ac.in email, and 6-digit BHU Enrollment Number before uploading.',
+      });
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
+      return res.status(400).json({ error: 'Only JPG, PNG, or WebP photo files are allowed.' });
+    }
+    if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > 52_428_800) {
+      return res.status(400).json({ error: 'Photo size must be between 1 byte and 50 MB.' });
+    }
+
+    const allowed = await enforceDbRateLimits(req, res, [
+      { key: `regphoto:target:${email}:${eventSlug}`, max: 12, windowSeconds: 900 },
+      { key: `regphoto:ip:${ip}`, max: 120, windowSeconds: 900 },
+    ]);
+    if (!allowed) return;
+
+    const { data: eventData } = await supabaseAdmin
+      .from('events')
+      .select('slug, code, title, registration_open')
+      .eq('slug', eventSlug)
+      .maybeSingle();
+    const eventRow = eventData as {
+      slug: string;
+      code: string;
+      title: string;
+      registration_open: boolean;
+    } | null;
+    if (!eventRow) {
+      return res.status(404).json({ error: 'Event not found.' });
+    }
+    if (!eventRow.registration_open) {
+      return res
+        .status(403)
+        .json({ error: `Registrations for ${eventRow.title} are currently closed.` });
+    }
+
+    const { data: existing } = await supabaseAdmin
+      .from('registrations')
+      .select('id, registration_code')
+      .eq('event_slug', eventSlug)
+      .eq('email', email)
+      .maybeSingle();
+    if (existing) {
+      return res.status(409).json({
+        error: `This email is already registered for ${eventRow.title} (Ref: ${existing.registration_code}).`,
+      });
+    }
+
+    const storageBucket = supabaseAdmin.storage?.from('face-of-the-fest');
+    if (!storageBucket?.createSignedUploadUrl) {
+      return res.json({ directUploadAvailable: false });
+    }
+
+    const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+    const registrationCode = `AAK27-${eventRow.code}-${randomCodeSuffix()}`;
+    const filename = buildParticipantPhotoFilename(fullName, enrollmentNo, registrationCode, ext);
+    const storagePath = `registrations/${filename}`;
+
+    const { data: signed, error: signErr } = await storageBucket.createSignedUploadUrl(storagePath);
+    if (signErr || !signed?.token) {
+      return res.status(503).json({
+        error:
+          'Photo storage bucket is not ready yet. Ensure Supabase migration 20261227000005_face_of_fest_media.sql has been applied.',
+      });
+    }
+
+    const proofToken = signPhotoUploadProof({
+      registrationCode,
+      storagePath,
+      email,
+      enrollmentNo,
+    });
+
+    return res.json({
+      directUploadAvailable: true,
+      registrationCode,
+      storagePath,
+      signedToken: signed.token,
+      signedUrl: signed.signedUrl,
+      proofToken,
+    });
   });
 
   app.post('/api/registrations', async (req: Request, res: Response) => {
@@ -372,7 +477,7 @@ export function createApiApp() {
       });
     }
 
-    const registrationCode = `AAK27-${event.code}-${randomCodeSuffix()}`;
+    let registrationCode = `AAK27-${event.code}-${randomCodeSuffix()}`;
     const isFaceOfFest = event.slug === 'face-of-the-fest';
 
     let instagramId = rawInstagramInput ? `@${rawInstagramInput.replace(/^@+/, '')}` : '';
@@ -389,59 +494,116 @@ export function createApiApp() {
       }
       instagramId = `@${handle}`;
 
-      const photoInput = body.photo as { dataUrl?: unknown; base64?: unknown } | undefined;
-      const rawBase64 =
-        typeof photoInput?.dataUrl === 'string'
-          ? photoInput.dataUrl
-          : typeof photoInput?.base64 === 'string'
-          ? photoInput.base64
-          : '';
-      const strippedBase64 = rawBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/i, '').trim();
-      if (!strippedBase64) {
-        return res.status(400).json({
-          error: 'Please upload your photo (JPG, PNG, or WebP) for Face of the Fest.',
-        });
-      }
-
-      const photoBuffer = Buffer.from(strippedBase64, 'base64');
-      if (photoBuffer.length < 12 || photoBuffer.length > 3_200_000) {
-        return res.status(400).json({
-          error: 'Uploaded photo must be a valid image under 3 MB.',
-        });
-      }
-
-      const detected = detectImageType(photoBuffer);
-      if (!detected) {
-        return res.status(400).json({
-          error: 'Only JPG, PNG, or WebP photo files are accepted.',
-        });
-      }
-
-      const photoFilename = buildParticipantPhotoFilename(
-        fullName,
-        enrollmentNo,
-        registrationCode,
-        detected.ext
-      );
-      const targetPath = `registrations/${photoFilename}`;
-
       const storageBucket = supabaseAdmin.storage?.from('face-of-the-fest');
-      if (storageBucket) {
-        const { error: uploadErr } = await storageBucket.upload(targetPath, photoBuffer, {
-          contentType: detected.mimeType,
-          upsert: false,
-        });
-        if (!uploadErr) {
-          photoStoragePath = targetPath;
+      const incomingPath = cleanText(body.photoStoragePath, 240);
+      const incomingProof = typeof body.photoProofToken === 'string' ? body.photoProofToken : '';
+
+      let photoBuffer: Buffer;
+      let detected: ReturnType<typeof detectImageType>;
+      let photoFilename: string;
+      let uploadedDirectly = false;
+
+      if (incomingPath && incomingProof) {
+        const proof = verifyPhotoUploadProof(incomingProof);
+        if (
+          !proof ||
+          proof.path !== incomingPath ||
+          proof.email !== email ||
+          proof.enroll !== enrollmentNo
+        ) {
+          return res.status(400).json({
+            error: 'Photo upload verification expired or mismatched. Please re-select your photo and try again.',
+          });
+        }
+        registrationCode = proof.code;
+
+        if (!storageBucket?.download) {
+          return res.status(503).json({ error: 'Photo storage service unavailable.' });
+        }
+        const { data: blob, error: dlErr } = await storageBucket.download(incomingPath);
+        if (dlErr || !blob) {
+          return res.status(400).json({
+            error: 'Uploaded photo was not found in storage. Please re-select your photo and submit again.',
+          });
+        }
+        photoBuffer = Buffer.from(await blob.arrayBuffer());
+        if (photoBuffer.length < 12 || photoBuffer.length > 52_428_800) {
+          await storageBucket.remove?.([incomingPath]).catch(() => undefined);
+          return res.status(400).json({ error: 'Uploaded photo must be between 12 bytes and 50 MB.' });
+        }
+        detected = detectImageType(photoBuffer);
+        if (!detected) {
+          await storageBucket.remove?.([incomingPath]).catch(() => undefined);
+          return res.status(400).json({ error: 'Only JPG, PNG, or WebP photo files are accepted.' });
+        }
+        photoStoragePath = incomingPath;
+        uploadedDirectly = true;
+        photoFilename = buildParticipantPhotoFilename(
+          fullName,
+          enrollmentNo,
+          registrationCode,
+          detected.ext
+        );
+      } else {
+        const photoInput = body.photo as { dataUrl?: unknown; base64?: unknown } | undefined;
+        const rawBase64 =
+          typeof photoInput?.dataUrl === 'string'
+            ? photoInput.dataUrl
+            : typeof photoInput?.base64 === 'string'
+            ? photoInput.base64
+            : '';
+        const strippedBase64 = rawBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/i, '').trim();
+        if (!strippedBase64) {
+          return res.status(400).json({
+            error: 'Please upload your photo (JPG, PNG, or WebP) for Face of the Fest.',
+          });
+        }
+
+        photoBuffer = Buffer.from(strippedBase64, 'base64');
+        if (photoBuffer.length < 12 || photoBuffer.length > 3_200_000) {
+          return res.status(400).json({
+            error: 'Direct inline photo payload exceeds 3 MB; please use the standard form upload.',
+          });
+        }
+
+        detected = detectImageType(photoBuffer);
+        if (!detected) {
+          return res.status(400).json({
+            error: 'Only JPG, PNG, or WebP photo files are accepted.',
+          });
+        }
+
+        photoFilename = buildParticipantPhotoFilename(
+          fullName,
+          enrollmentNo,
+          registrationCode,
+          detected.ext
+        );
+        const targetPath = `registrations/${photoFilename}`;
+
+        if (storageBucket) {
+          const { error: uploadErr } = await storageBucket.upload(targetPath, photoBuffer, {
+            contentType: detected.mimeType,
+            upsert: false,
+          });
+          if (!uploadErr) {
+            photoStoragePath = targetPath;
+          }
         }
       }
 
       if (isGoogleDriveConfigured()) {
         try {
+          let signedDownloadUrl: string | undefined;
+          if (photoStoragePath && storageBucket?.createSignedUrl) {
+            const { data: dlSigned } = await storageBucket.createSignedUrl(photoStoragePath, 300);
+            signedDownloadUrl = dlSigned?.signedUrl;
+          }
           const driveRes = await uploadPhotoToGoogleDrive({
             buffer: photoBuffer,
             mimeType: detected.mimeType,
             filename: photoFilename,
+            signedDownloadUrl,
             participant: {
               fullName,
               enrollmentNo,
@@ -455,7 +617,7 @@ export function createApiApp() {
             driveFileUrl = driveRes.webViewLink;
           }
         } catch (err) {
-          if (photoStoragePath && storageBucket?.remove) {
+          if (photoStoragePath && !uploadedDirectly && storageBucket?.remove) {
             await storageBucket.remove([photoStoragePath]).catch(() => undefined);
           }
           const msg = err instanceof Error ? err.message : 'Google Drive upload failed.';

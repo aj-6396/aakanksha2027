@@ -78,6 +78,58 @@ export function signOrganizerToken(organizer: {
   return `${encoded}.${hmacSig}`;
 }
 
+export interface PhotoUploadProofPayload {
+  code: string;
+  path: string;
+  email: string;
+  enroll: string;
+  exp: number;
+}
+
+/** Signs a short-lived HMAC proof binding a signed Storage upload to a registration submission. */
+export function signPhotoUploadProof(params: {
+  registrationCode: string;
+  storagePath: string;
+  email: string;
+  enrollmentNo: string;
+}): string {
+  const secret = getSessionSecret();
+  if (!secret) {
+    throw new Error('SESSION_SECRET is required (min 32 characters) in production.');
+  }
+  const payload: PhotoUploadProofPayload = {
+    code: params.registrationCode,
+    path: params.storagePath,
+    email: params.email.toLowerCase(),
+    enroll: params.enrollmentNo.toUpperCase(),
+    exp: Math.floor(Date.now() / 1000) + 15 * 60,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(`photo:${encoded}`).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifyPhotoUploadProof(token: string): PhotoUploadProofPayload | null {
+  const secret = getSessionSecret();
+  if (!secret || !token) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+  const expected = crypto.createHmac('sha256', secret).update(`photo:${encoded}`).digest('base64url');
+  if (!timingSafeCompareStrings(sig, expected)) return null;
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encoded, 'base64url').toString('utf8')
+    ) as PhotoUploadProofPayload;
+    if (!parsed.exp || parsed.exp * 1000 < Date.now()) return null;
+    if (!parsed.code || !parsed.path || !parsed.email || !parsed.enroll) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export function verifyOrganizerToken(token: string): TokenPayload | null {
   const secret = getSessionSecret();
   if (!secret) return null;

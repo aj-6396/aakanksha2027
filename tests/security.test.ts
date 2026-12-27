@@ -266,6 +266,18 @@ vi.mock('../server/supabase.ts', async () => {
           mockState.storageObjects.set(`${bucket}/${objectPath}`, Buffer.from(data));
           return { data: { path: objectPath }, error: null };
         },
+        createSignedUploadUrl: async (objectPath: string) => ({
+          data: {
+            signedUrl: `https://mock-storage.local/${bucket}/${objectPath}?token=signed-tok`,
+            token: 'signed-tok',
+            path: objectPath,
+          },
+          error: null,
+        }),
+        createSignedUrl: async (objectPath: string) => ({
+          data: { signedUrl: `https://mock-storage.local/dl/${bucket}/${objectPath}` },
+          error: null,
+        }),
         download: async (objectPath: string) => {
           const buf = mockState.storageObjects.get(`${bucket}/${objectPath}`);
           if (!buf) return { data: null, error: { message: 'Object not found' } };
@@ -1493,6 +1505,54 @@ describe('Phase 1 Security & Access Controls', () => {
     expect(dlRes.headers['content-type']).toBe('image/jpeg');
     expect(String(dlRes.headers['content-disposition'])).toMatch(
       /^attachment; filename="Ananya_Mishra_452189_AAK27-MSC01-[A-Z0-9]+\.jpg"$/
+    );
+
+    // Direct signed upload handles >4 MB uncompressed original photo without compressing it
+    const largeRawJpeg = Buffer.concat([
+      Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]),
+      Buffer.alloc(4_500_000, 0xab),
+      Buffer.from([0xff, 0xd9]),
+    ]);
+    const initRes = await sendAppRequest(app, 'POST', '/api/registrations/photo-upload-url', {
+      body: {
+        eventSlug: 'face-of-the-fest',
+        fullName: 'Riya Verma',
+        email: 'riya.face@bhu.ac.in',
+        enrollmentNo: '452190',
+        mimeType: 'image/jpeg',
+        fileSize: largeRawJpeg.length,
+      },
+    });
+    expect(initRes.status).toBe(200);
+    expect(initRes.body.directUploadAvailable).toBe(true);
+    mockState.storageObjects.set(`face-of-the-fest/${initRes.body.storagePath}`, largeRawJpeg);
+
+    const directOkRes = await sendAppRequest(app, 'POST', '/api/registrations', {
+      body: {
+        ...baseFacePayload,
+        fullName: 'Riya Verma',
+        email: 'riya.face@bhu.ac.in',
+        enrollmentNo: '452190',
+        instagramId: '@riya_isc',
+        photoStoragePath: initRes.body.storagePath,
+        photoProofToken: initRes.body.proofToken,
+      },
+    });
+    expect(directOkRes.status).toBe(201);
+    expect(directOkRes.body.registration.registrationCode).toBe(initRes.body.registrationCode);
+    expect(directOkRes.body.registration.hasPhoto).toBe(true);
+    const riyaRow = mockState.registrations.find((r) => r.email === 'riya.face@bhu.ac.in') as {
+      id: number;
+    };
+    const riyaDlRes = await sendAppRequest(
+      app,
+      'GET',
+      `/api/admin/registrations/${riyaRow.id}/photo`,
+      { headers: { Authorization: `Bearer ${adminLogin.body.token}` } }
+    );
+    expect(riyaDlRes.status).toBe(200);
+    expect(Number(riyaDlRes.headers['content-length'] || 0) || riyaDlRes.text.length).toBeGreaterThan(
+      4_000_000
     );
   });
 });

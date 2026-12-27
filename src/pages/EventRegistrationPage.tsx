@@ -24,7 +24,12 @@ import {
   RegistrationConfirmationSlip,
   type RegistrationReceipt,
 } from '../components/RegistrationConfirmationSlip';
-import { preparePhotoForUpload, type PreparedUploadPhoto } from '../lib/imageUpload';
+import {
+  preparePhotoPreview,
+  readFileAsDataUrl,
+  type PreparedPhotoPreview,
+} from '../lib/imageUpload';
+import { getPublicSupabaseClient } from '../lib/supabasePublic';
 
 export function EventRegistrationPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -51,7 +56,7 @@ export function EventRegistrationPage() {
     { name: string; enrollmentNo: string; role: string }[]
   >([]);
   const [instagramId, setInstagramId] = useState('');
-  const [photo, setPhoto] = useState<PreparedUploadPhoto | null>(null);
+  const [photo, setPhoto] = useState<PreparedPhotoPreview | null>(null);
   const [photoProcessing, setPhotoProcessing] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
@@ -110,7 +115,7 @@ export function EventRegistrationPage() {
     setError(null);
     setPhotoProcessing(true);
     try {
-      const prepared = await preparePhotoForUpload(file);
+      const prepared = await preparePhotoPreview(file);
       setPhoto(prepared);
     } catch (err) {
       setPhoto(null);
@@ -184,7 +189,7 @@ export function EventRegistrationPage() {
         setError('Please enter a valid Instagram ID / username (e.g., @your_handle).');
         return;
       }
-      if (!photo?.dataUrl) {
+      if (!photo?.originalFile) {
         setError('Please upload your Face of the Fest entry photo (JPG, PNG, or WebP).');
         return;
       }
@@ -209,6 +214,68 @@ export function EventRegistrationPage() {
 
     setSubmitting(true);
     try {
+      let facePhotoFields: Record<string, unknown> = {};
+      if (isFaceOfFest && photo) {
+        const cleanIg = `@${instagramId.trim().replace(/^@+/, '')}`;
+        const supa = await getPublicSupabaseClient();
+        const initRes = await fetch('/api/registrations/photo-upload-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            eventSlug: event.slug,
+            fullName,
+            email: normalizedEmail,
+            enrollmentNo,
+            mimeType: photo.mimeType,
+            fileSize: photo.originalByteSize,
+          }),
+        });
+        const initData = (await initRes.json()) as {
+          directUploadAvailable?: boolean;
+          storagePath?: string;
+          signedToken?: string;
+          proofToken?: string;
+          error?: string;
+        };
+        if (!initRes.ok) {
+          setError(initData.error || 'Could not initialize photo upload.');
+          return;
+        }
+
+        if (
+          initData.directUploadAvailable &&
+          initData.storagePath &&
+          initData.signedToken &&
+          initData.proofToken &&
+          supa
+        ) {
+          const { error: uploadErr } = await supa.storage
+            .from('face-of-the-fest')
+            .uploadToSignedUrl(initData.storagePath, initData.signedToken, photo.originalFile, {
+              contentType: photo.mimeType,
+            });
+          if (uploadErr) {
+            setError('Could not upload original photo to storage. Please retry.');
+            return;
+          }
+          facePhotoFields = {
+            instagramId: cleanIg,
+            photoStoragePath: initData.storagePath,
+            photoProofToken: initData.proofToken,
+          };
+        } else {
+          if (photo.originalByteSize > 2_800_000) {
+            setError('Direct large-file upload is unavailable right now; please retry in a moment.');
+            return;
+          }
+          const rawOriginalDataUrl = await readFileAsDataUrl(photo.originalFile);
+          facePhotoFields = {
+            instagramId: cleanIg,
+            photo: { dataUrl: rawOriginalDataUrl, mimeType: photo.mimeType },
+          };
+        }
+      }
+
       const res = await fetch('/api/registrations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -233,12 +300,7 @@ export function EventRegistrationPage() {
                   }))
                   .filter((a) => a.name || a.enrollmentNo || a.role)
               : [],
-          ...(isFaceOfFest
-            ? {
-                instagramId: `@${instagramId.trim().replace(/^@+/, '')}`,
-                photo: photo ? { dataUrl: photo.dataUrl, mimeType: photo.mimeType } : undefined,
-              }
-            : {}),
+          ...facePhotoFields,
           turnstileToken,
         }),
       });
@@ -574,10 +636,10 @@ export function EventRegistrationPage() {
                       >
                         <Upload className="w-6 h-6 text-amber-300" />
                         <span className="text-xs font-semibold text-white">
-                          {photoProcessing ? 'Optimizing photo...' : 'Tap or click to choose photo'}
+                          {photoProcessing ? 'Generating preview...' : 'Tap or click to choose photo'}
                         </span>
                         <span className="text-[11px] text-slate-400">
-                          Original photo up to 15 MB (automatically optimized for submission)
+                          Full original quality uploaded untouched (JPG, PNG, or WebP up to 50 MB)
                         </span>
                         <input
                           id="reg-face-photo"
@@ -590,14 +652,18 @@ export function EventRegistrationPage() {
                     ) : (
                       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3">
                         <img
-                          src={photo.dataUrl}
+                          src={photo.previewDataUrl}
                           alt="Face of the Fest preview"
                           className="w-24 h-24 rounded-xl object-cover border border-white/15 shrink-0"
                         />
                         <div className="min-w-0 flex-1 space-y-1">
                           <p className="text-xs font-semibold text-white truncate">{photo.fileName}</p>
                           <p className="text-[11px] text-emerald-300">
-                            Ready ({photo.width}×{photo.height} · {(photo.byteSize / 1024).toFixed(0)} KB)
+                            Original untouched ({photo.width}×{photo.height} ·{' '}
+                            {photo.originalByteSize >= 1024 * 1024
+                              ? `${(photo.originalByteSize / (1024 * 1024)).toFixed(2)} MB`
+                              : `${(photo.originalByteSize / 1024).toFixed(0)} KB`}
+                            )
                           </p>
                           <div className="flex flex-wrap gap-2 pt-1">
                             <label className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-white/10 text-white hover:bg-white/15 cursor-pointer">
