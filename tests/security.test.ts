@@ -360,7 +360,7 @@ interface DispatchResponse {
 
 function sendAppRequest(
   app: ReturnType<typeof createApiApp>,
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   options?: {
     body?: Record<string, unknown>;
@@ -1027,5 +1027,83 @@ describe('Phase 1 Security & Access Controls', () => {
     expect(newPwLogin.status).toBe(200);
     expect(newPwLogin.body.user.permissions.canExportCsv).toBe(true);
     expect(newPwLogin.body.user.permissions.allowedCategories).toEqual([]);
+  });
+
+  it('allows only superadmins to validate and persist team member reordering', async () => {
+    const app = createApiApp();
+
+    // Unauthenticated rejected
+    const anonRes = await sendAppRequest(app, 'PUT', '/api/admin/team/reorder', {
+      body: { groupType: 'students', orderedIds: [2, 1] },
+    });
+    expect(anonRes.status).toBe(401);
+
+    // Regular admin rejected
+    const adminLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
+      body: {
+        email: 'coord@bhu.ac.in',
+        password: 'CoordSecurePass!2027',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(adminLogin.status).toBe(200);
+    const adminRes = await sendAppRequest(app, 'PUT', '/api/admin/team/reorder', {
+      headers: { Authorization: `Bearer ${adminLogin.body.token}` },
+      body: { groupType: 'students', orderedIds: [2, 1] },
+    });
+    expect(adminRes.status).toBe(403);
+
+    // Superadmin login
+    const superLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
+      body: {
+        email: 'super@bhu.ac.in',
+        password: 'SuperSecurePass!2027',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(superLogin.status).toBe(200);
+    const superHeaders = { Authorization: `Bearer ${superLogin.body.token}` };
+
+    // Reject invalid payloads (empty, duplicate, unknown ID, mismatched groupType)
+    expect(
+      (await sendAppRequest(app, 'PUT', '/api/admin/team/reorder', {
+        headers: superHeaders,
+        body: { groupType: 'students', orderedIds: [] },
+      })).status
+    ).toBe(400);
+    expect(
+      (await sendAppRequest(app, 'PUT', '/api/admin/team/reorder', {
+        headers: superHeaders,
+        body: { groupType: 'students', orderedIds: [1, 1] },
+      })).status
+    ).toBe(400);
+    expect(
+      (await sendAppRequest(app, 'PUT', '/api/admin/team/reorder', {
+        headers: superHeaders,
+        body: { groupType: 'students', orderedIds: [999, 1] },
+      })).status
+    ).toBe(400);
+    expect(
+      (await sendAppRequest(app, 'PUT', '/api/admin/team/reorder', {
+        headers: superHeaders,
+        body: { groupType: 'web', orderedIds: [2, 1] },
+      })).status
+    ).toBe(400);
+
+    // Valid superadmin reorder persists and reflects immediately on public /api/team
+    const okRes = await sendAppRequest(app, 'PUT', '/api/admin/team/reorder', {
+      headers: superHeaders,
+      body: { groupType: 'students', orderedIds: [2, 1] },
+    });
+    expect(okRes.status).toBe(200);
+    expect(okRes.body.ok).toBe(true);
+    expect((okRes.body.members as { id: number }[]).map((m) => m.id)).toEqual([2, 1]);
+
+    const publicTeamRes = await sendAppRequest(app, 'GET', '/api/team');
+    expect(publicTeamRes.status).toBe(200);
+    expect((publicTeamRes.body.students as { id: number; name: string }[]).map((m) => m.id)).toEqual([
+      2, 1,
+    ]);
+    expect(mockState.audit_logs.some((log) => log.action === 'team.reorder')).toBe(true);
   });
 });

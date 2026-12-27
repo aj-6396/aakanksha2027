@@ -1449,6 +1449,111 @@ export function createApiApp() {
     });
   });
 
+  app.put('/api/admin/team/reorder', requireSuperadmin, async (req, res) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+
+    const body = req.body as Record<string, unknown>;
+    const rawIds = body?.orderedIds;
+    if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > 500) {
+      return res.status(400).json({ error: 'orderedIds must be a non-empty array of member IDs.' });
+    }
+
+    const orderedIds: number[] = [];
+    const seenIds = new Set<number>();
+    for (const item of rawIds) {
+      const id = Number(item);
+      if (!Number.isInteger(id) || id <= 0 || seenIds.has(id)) {
+        return res.status(400).json({ error: 'orderedIds must contain unique positive integer IDs.' });
+      }
+      seenIds.add(id);
+      orderedIds.push(id);
+    }
+
+    let groupType: string | undefined;
+    if (body?.groupType !== undefined) {
+      const candidate = String(body.groupType);
+      if (!VALID_TEAM_GROUPS.has(candidate)) {
+        return res.status(400).json({ error: 'Invalid team groupType.' });
+      }
+      groupType = candidate;
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from('team_members')
+      .select('*')
+      .order('sort_order', { ascending: true })
+      .order('id', { ascending: true });
+
+    if (error) return res.status(500).json({ error: 'Unable to load team members.' });
+
+    const allRows = (data || []) as TeamRow[];
+    const byId = new Map<number, TeamRow>();
+    for (const row of allRows) {
+      byId.set(row.id, row);
+    }
+
+    for (const id of orderedIds) {
+      const row = byId.get(id);
+      if (!row) {
+        return res.status(400).json({ error: `Team member ID ${id} was not found.` });
+      }
+      if (groupType && row.group_type !== groupType) {
+        return res.status(400).json({ error: 'All reordered members must belong to the selected section.' });
+      }
+    }
+
+    let finalRows: TeamRow[];
+    if (groupType) {
+      const groupOrder = ['leadership', 'advisors', 'web', 'students'] as const;
+      const buckets = new Map<string, TeamRow[]>();
+      for (const g of groupOrder) buckets.set(g, []);
+      for (const row of allRows) {
+        const list = buckets.get(row.group_type) || [];
+        list.push(row);
+        buckets.set(row.group_type, list);
+      }
+      const currentBucket = buckets.get(groupType) || [];
+      buckets.set(groupType, [
+        ...orderedIds.map((id) => byId.get(id)!),
+        ...currentBucket.filter((row) => !seenIds.has(row.id)),
+      ]);
+      finalRows = groupOrder.flatMap((g) => buckets.get(g) || []);
+    } else {
+      finalRows = [
+        ...orderedIds.map((id) => byId.get(id)!),
+        ...allRows.filter((row) => !seenIds.has(row.id)),
+      ];
+    }
+
+    const updates = finalRows
+      .map((row, idx) => ({ row, nextOrder: idx + 1 }))
+      .filter(({ row, nextOrder }) => row.sort_order !== nextOrder);
+
+    for (const { row, nextOrder } of updates) {
+      const { error: updateError } = await supabaseAdmin
+        .from('team_members')
+        .update({ sort_order: nextOrder })
+        .eq('id', row.id);
+      if (updateError) {
+        return res.status(500).json({ error: 'Unable to persist team member order.' });
+      }
+    }
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'team.reorder',
+      targetType: 'team_member',
+      targetId: groupType || 'all',
+      details: { groupType: groupType || 'all', count: orderedIds.length, orderedIds },
+    });
+
+    return res.json({
+      ok: true,
+      members: finalRows.map((row, idx) => serializeTeamMember({ ...row, sort_order: idx + 1 }, true)),
+    });
+  });
+
   app.post('/api/admin/team', requireSuperadmin, async (req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
 

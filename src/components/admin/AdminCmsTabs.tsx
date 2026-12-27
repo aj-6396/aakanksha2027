@@ -1,11 +1,32 @@
-import { useState, type FormEvent } from 'react';
-import { Bell, CheckCircle2, Edit3, Eye, EyeOff, Mail, Pin, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Bell,
+  CheckCircle2,
+  Edit3,
+  Eye,
+  EyeOff,
+  GripVertical,
+  Mail,
+  Pin,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import {
   AnnouncementTag,
   FestivalAnnouncement,
   SponsorRecord,
   TeamMemberRecord,
 } from '../../data/events';
+import { notifyLiveDataChanged } from '../../lib/supabasePublic';
+import {
+  reorderIdsByIndex,
+  reorderMembersByIds,
+  saveTeamGroupOrder,
+  TEAM_GROUP_SECTIONS,
+  type TeamGroupType,
+} from '../../lib/teamReorder';
 
 export interface ContactMessageRecord {
   id: number;
@@ -244,6 +265,61 @@ export function AdminTeamSponsorsTab({
   const [sTier, setSTier] = useState<'Title' | 'Co-Sponsor' | 'Partner'>('Partner');
   const [sImage, setSImage] = useState('/img/sponsors/1.png');
 
+  const [orderedMembers, setOrderedMembers] = useState<TeamMemberRecord[]>(members);
+  const [draggedMember, setDraggedMember] = useState<{
+    id: number;
+    groupType: TeamGroupType;
+  } | null>(null);
+  const [dragOverMemberId, setDragOverMemberId] = useState<number | null>(null);
+  const [savingOrderGroup, setSavingOrderGroup] = useState<TeamGroupType | null>(null);
+  const [orderSavedMessage, setOrderSavedMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setOrderedMembers(members);
+  }, [members]);
+
+  const commitGroupReorder = async (
+    groupType: TeamGroupType,
+    fromIndex: number,
+    toIndex: number
+  ) => {
+    if (fromIndex === toIndex || savingOrderGroup) return;
+    const groupList = orderedMembers.filter((m) => m.groupType === groupType);
+    const ids = groupList.map((m) => m.id).filter((id): id is number => typeof id === 'number');
+    if (ids.length !== groupList.length) {
+      return onError('All members in this section must be saved in Supabase before reordering.');
+    }
+
+    const nextIds = reorderIdsByIndex(ids, fromIndex, toIndex);
+    const reorderedGroup = reorderMembersByIds(groupList, nextIds);
+    const previousMembers = orderedMembers;
+
+    setOrderedMembers((prev) =>
+      TEAM_GROUP_SECTIONS.flatMap((sec) =>
+        sec.key === groupType ? reorderedGroup : prev.filter((item) => item.groupType === sec.key)
+      )
+    );
+    setOrderSavedMessage(null);
+    setSavingOrderGroup(groupType);
+    onError(null);
+
+    const result = await saveTeamGroupOrder(token, groupType, nextIds);
+    setSavingOrderGroup(null);
+
+    if (!result.ok) {
+      setOrderedMembers(previousMembers);
+      if (result.status === 401) return onAuthExpired();
+      return onError(result.error || 'Could not save team order.');
+    }
+
+    if (result.members) {
+      setOrderedMembers(result.members);
+    }
+    setOrderSavedMessage('Order saved & live on website');
+    notifyLiveDataChanged();
+    onRefresh();
+  };
+
   const addMember = async (e: FormEvent) => {
     e.preventDefault();
     onError(null);
@@ -272,13 +348,15 @@ export function AdminTeamSponsorsTab({
     onRefresh();
   };
 
-  const deleteMember = async (id?: number) => {
+  const deleteMember = async (id?: number, name?: string) => {
     if (!id) return;
+    if (!window.confirm(`Remove ${name || 'this member'} from the organizing team?`)) return;
     const res = await fetch(`/api/admin/team/${id}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
     });
     if (res.status === 401) return onAuthExpired();
+    notifyLiveDataChanged();
     onRefresh();
   };
 
@@ -425,112 +503,244 @@ export function AdminTeamSponsorsTab({
           </button>
         </form>
 
-        <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
-          {members.map((m) => {
-            const isEditing = editingMemberId === m.id;
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-violet-400/20 bg-violet-500/10 text-[11px] text-slate-300">
+          <span>
+            Drag &amp; drop members within each section (or use{' '}
+            <strong className="text-white">↑ / ↓</strong>) to set their display order on the website.
+          </span>
+          {savingOrderGroup ? (
+            <span className="font-semibold text-amber-300">Saving order...</span>
+          ) : orderSavedMessage ? (
+            <span className="font-semibold text-emerald-300">{orderSavedMessage}</span>
+          ) : null}
+        </div>
+
+        <div className="space-y-4">
+          {TEAM_GROUP_SECTIONS.map((section) => {
+            const groupItems = orderedMembers.filter((m) => m.groupType === section.key);
+            if (groupItems.length === 0) return null;
             return (
               <div
-                key={m.id || m.name}
-                className="rounded-xl border border-white/10 bg-[#0D0E1B] px-4 py-3 space-y-2.5"
+                key={section.key}
+                className="rounded-2xl border border-white/10 bg-[#0A0B16]/70 p-3.5 space-y-2.5"
               >
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center justify-between gap-2 px-1">
                   <div>
-                    <p className="text-xs font-semibold text-white">
-                      {m.name} <span className="text-amber-300 font-normal">· {m.role}</span>
-                    </p>
-                    <p className="text-[11px] text-slate-400">
-                      {m.groupType} · {m.dept}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {m.id && (
-                      <button
-                        type="button"
-                        onClick={() => (isEditing ? setEditingMemberId(null) : startEditMember(m))}
-                        className="p-1.5 text-slate-400 hover:text-amber-300"
-                        aria-label={`Edit ${m.name}`}
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => deleteMember(m.id)}
-                      className="p-1.5 text-slate-500 hover:text-rose-400"
-                      aria-label={`Remove ${m.name}`}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                      {section.label} ({groupItems.length})
+                    </h3>
+                    <p className="text-[11px] text-slate-400">{section.hint}</p>
                   </div>
                 </div>
 
-                {isEditing && m.id && (
-                  <div className="pt-2 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={emName}
-                      onChange={(e) => setEmName(e.target.value)}
-                      placeholder="Full Name"
-                      className={inputClass}
-                    />
-                    <input
-                      type="text"
-                      value={emRole}
-                      onChange={(e) => setEmRole(e.target.value)}
-                      placeholder="Designation"
-                      className={inputClass}
-                    />
-                    <input
-                      type="text"
-                      value={emDept}
-                      onChange={(e) => setEmDept(e.target.value)}
-                      placeholder="Department"
-                      className={inputClass}
-                    />
-                    <select
-                      value={emGroup}
-                      onChange={(e) =>
-                        setEmGroup(e.target.value as 'leadership' | 'advisors' | 'web' | 'students')
-                      }
-                      className="px-3 py-2 text-xs bg-[#07070D] border border-white/15 rounded-lg text-white"
-                    >
-                      <option value="students">Coordinators</option>
-                      <option value="web">Web Team</option>
-                      <option value="advisors">Faculty Advisor</option>
-                      <option value="leadership">Institute Leadership</option>
-                    </select>
-                    <input
-                      type="text"
-                      value={emImage}
-                      onChange={(e) => setEmImage(e.target.value)}
-                      placeholder="Photo URL"
-                      className={inputClass}
-                    />
-                    <input
-                      type="text"
-                      value={emPhone}
-                      onChange={(e) => setEmPhone(e.target.value)}
-                      placeholder="Phone (optional)"
-                      className={inputClass}
-                    />
-                    <label className="sm:col-span-2 flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={emShowPhone}
-                        onChange={(e) => setEmShowPhone(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded border-white/25 bg-black/40 text-amber-400"
-                      />
-                      <span>Show phone number publicly</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => saveEditMember(m.id!)}
-                      className="px-3 py-2 text-xs font-semibold text-slate-950 bg-amber-400 rounded-lg hover:bg-amber-300"
-                    >
-                      Save Changes
-                    </button>
-                  </div>
-                )}
+                <div className="space-y-2">
+                  {groupItems.map((m, idx) => {
+                    const isEditing = editingMemberId === m.id;
+                    const memberId = m.id;
+                    const canDrag = Boolean(memberId) && !isEditing && !savingOrderGroup;
+                    const isDragging = draggedMember?.id === memberId;
+                    const isDropTarget =
+                      dragOverMemberId === memberId &&
+                      draggedMember?.groupType === section.key &&
+                      draggedMember?.id !== memberId;
+
+                    return (
+                      <div
+                        key={memberId || m.name}
+                        draggable={canDrag}
+                        onDragStart={(e) => {
+                          if (!memberId || !canDrag) return;
+                          setDraggedMember({ id: memberId, groupType: section.key });
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('text/plain', String(memberId));
+                        }}
+                        onDragOver={(e) => {
+                          if (
+                            !memberId ||
+                            !draggedMember ||
+                            draggedMember.groupType !== section.key ||
+                            draggedMember.id === memberId
+                          ) {
+                            return;
+                          }
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                          if (dragOverMemberId !== memberId) {
+                            setDragOverMemberId(memberId);
+                          }
+                        }}
+                        onDragLeave={() => {
+                          if (dragOverMemberId === memberId) setDragOverMemberId(null);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setDragOverMemberId(null);
+                          if (!draggedMember || draggedMember.groupType !== section.key) {
+                            setDraggedMember(null);
+                            return;
+                          }
+                          const fromIndex = groupItems.findIndex(
+                            (item) => item.id === draggedMember.id
+                          );
+                          setDraggedMember(null);
+                          if (fromIndex >= 0 && fromIndex !== idx) {
+                            void commitGroupReorder(section.key, fromIndex, idx);
+                          }
+                        }}
+                        onDragEnd={() => {
+                          setDraggedMember(null);
+                          setDragOverMemberId(null);
+                        }}
+                        className={`rounded-xl border px-3.5 py-2.5 space-y-2.5 transition-all ${
+                          isDropTarget
+                            ? 'border-amber-400 bg-amber-500/10 ring-2 ring-amber-400/50'
+                            : 'border-white/10 bg-[#0D0E1B]'
+                        } ${isDragging ? 'opacity-50' : ''}`}
+                      >
+                        <div className="flex items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className={`shrink-0 ${
+                                canDrag
+                                  ? 'text-slate-400 hover:text-amber-300 cursor-grab active:cursor-grabbing'
+                                  : 'text-slate-600 cursor-default'
+                              }`}
+                              title={canDrag ? 'Drag to reorder' : undefined}
+                            >
+                              <GripVertical className="w-4 h-4" />
+                            </span>
+                            <span className="text-[11px] font-mono text-slate-500 w-5 shrink-0">
+                              #{idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-white truncate">
+                                {m.name}{' '}
+                                <span className="text-amber-300 font-normal">· {m.role}</span>
+                              </p>
+                              <p className="text-[11px] text-slate-400 truncate">{m.dept}</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {memberId && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={idx === 0 || Boolean(savingOrderGroup)}
+                                  onClick={() => void commitGroupReorder(section.key, idx, idx - 1)}
+                                  className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/5 disabled:opacity-30 disabled:pointer-events-none"
+                                  aria-label={`Move ${m.name} up`}
+                                  title="Move up"
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    idx === groupItems.length - 1 || Boolean(savingOrderGroup)
+                                  }
+                                  onClick={() => void commitGroupReorder(section.key, idx, idx + 1)}
+                                  className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/5 disabled:opacity-30 disabled:pointer-events-none"
+                                  aria-label={`Move ${m.name} down`}
+                                  title="Move down"
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    isEditing ? setEditingMemberId(null) : startEditMember(m)
+                                  }
+                                  className="p-1.5 text-slate-400 hover:text-amber-300"
+                                  aria-label={`Edit ${m.name}`}
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => deleteMember(m.id, m.name)}
+                              className="p-1.5 text-slate-500 hover:text-rose-400"
+                              aria-label={`Remove ${m.name}`}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {isEditing && m.id && (
+                          <div className="pt-2 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              value={emName}
+                              onChange={(e) => setEmName(e.target.value)}
+                              placeholder="Full Name"
+                              className={inputClass}
+                            />
+                            <input
+                              type="text"
+                              value={emRole}
+                              onChange={(e) => setEmRole(e.target.value)}
+                              placeholder="Designation"
+                              className={inputClass}
+                            />
+                            <input
+                              type="text"
+                              value={emDept}
+                              onChange={(e) => setEmDept(e.target.value)}
+                              placeholder="Department"
+                              className={inputClass}
+                            />
+                            <select
+                              value={emGroup}
+                              onChange={(e) =>
+                                setEmGroup(
+                                  e.target.value as 'leadership' | 'advisors' | 'web' | 'students'
+                                )
+                              }
+                              className="px-3 py-2 text-xs bg-[#07070D] border border-white/15 rounded-lg text-white"
+                            >
+                              <option value="students">Coordinators</option>
+                              <option value="web">Web Team</option>
+                              <option value="advisors">Faculty Advisor</option>
+                              <option value="leadership">Institute Leadership</option>
+                            </select>
+                            <input
+                              type="text"
+                              value={emImage}
+                              onChange={(e) => setEmImage(e.target.value)}
+                              placeholder="Photo URL"
+                              className={inputClass}
+                            />
+                            <input
+                              type="text"
+                              value={emPhone}
+                              onChange={(e) => setEmPhone(e.target.value)}
+                              placeholder="Phone (optional)"
+                              className={inputClass}
+                            />
+                            <label className="sm:col-span-2 flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={emShowPhone}
+                                onChange={(e) => setEmShowPhone(e.target.checked)}
+                                className="h-3.5 w-3.5 rounded border-white/25 bg-black/40 text-amber-400"
+                              />
+                              <span>Show phone number publicly</span>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => saveEditMember(m.id!)}
+                              className="px-3 py-2 text-xs font-semibold text-slate-950 bg-amber-400 rounded-lg hover:bg-amber-300"
+                            >
+                              Save Changes
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             );
           })}

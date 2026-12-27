@@ -1,10 +1,24 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Code2, Pencil, Phone, Plus } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Code2,
+  GripVertical,
+  Pencil,
+  Phone,
+  Plus,
+} from 'lucide-react';
 import { TEAM_MEMBERS, TeamMemberRecord } from '../data/events';
 import { SafeImage } from '../components/SafeImage';
-import { fetchLiveTeam, subscribeLiveTables } from '../lib/supabasePublic';
+import { fetchLiveTeam, notifyLiveDataChanged, subscribeLiveTables } from '../lib/supabasePublic';
 import { useOrganizerAuth } from '../context/OrganizerAuthContext';
 import { TeamMemberEditModal } from '../components/InlineEditModals';
+import {
+  reorderIdsByIndex,
+  reorderMembersByIds,
+  saveTeamGroupOrder,
+  type TeamGroupType,
+} from '../lib/teamReorder';
 
 function getInitials(name: string): string {
   return name
@@ -28,8 +42,15 @@ export function TeamPage() {
   const [students, setStudents] = useState<TeamMemberRecord[]>(
     TEAM_MEMBERS.students.map((m) => ({ ...m, groupType: 'students' }))
   );
-  const { token, isSuperadmin, editMode } = useOrganizerAuth();
+  const { token, isSuperadmin, editMode, clearSession } = useOrganizerAuth();
   const [editingMember, setEditingMember] = useState<TeamMemberRecord | null | undefined>(undefined);
+  const [draggedCard, setDraggedCard] = useState<{
+    id: number;
+    groupType: TeamGroupType;
+  } | null>(null);
+  const [dragOverCardId, setDragOverCardId] = useState<number | null>(null);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [orderNotice, setOrderNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const loadTeam = useCallback(async () => {
     if (isSuperadmin && token) {
@@ -63,42 +84,195 @@ export function TeamPage() {
     return subscribeLiveTables(['team_members'], loadTeam);
   }, [loadTeam]);
 
-  const renderPatronCard = (member: TeamMemberRecord) => (
-    <div
-      key={member.id ?? `${member.groupType}-${member.name}`}
-      className="relative stage-glass flex flex-col items-center text-center gap-4 p-6 sm:p-7 border border-white/10 rounded-2xl hover:border-amber-400/40 transition-colors"
-    >
-      {editMode && member.id && (
-        <button
-          type="button"
-          onClick={() => setEditingMember(member)}
-          aria-label={`Edit ${member.name}`}
-          className="absolute top-3 right-3 inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-lg bg-fuchsia-500/20 text-fuchsia-200 border border-fuchsia-400/35 hover:bg-fuchsia-500/30"
-        >
-          <Pencil className="w-3 h-3" /> Edit
-        </button>
-      )}
-      <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden bg-[#131426] border-2 border-amber-400/35 shrink-0 shadow-lg shadow-black/40">
-        <SafeImage
-          src={member.image}
-          alt={member.name}
-          className="w-full h-full object-cover object-top"
-          fallbackLabel={member.name}
-        />
+  const groupStateMap: Record<
+    TeamGroupType,
+    [TeamMemberRecord[], React.Dispatch<React.SetStateAction<TeamMemberRecord[]>>]
+  > = {
+    leadership: [leadership, setLeadership],
+    advisors: [advisors, setAdvisors],
+    web: [webTeam, setWebTeam],
+    students: [students, setStudents],
+  };
+
+  const handleReorderGroup = async (
+    groupType: TeamGroupType,
+    fromIndex: number,
+    toIndex: number
+  ) => {
+    if (!token || !editMode || savingOrder || fromIndex === toIndex) return;
+    const [items, setItems] = groupStateMap[groupType];
+    const ids = items.map((m) => m.id).filter((id): id is number => typeof id === 'number');
+    if (ids.length !== items.length) {
+      setOrderNotice({
+        type: 'err',
+        text: 'All members in this section must exist in Supabase before reordering.',
+      });
+      return;
+    }
+
+    const nextIds = reorderIdsByIndex(ids, fromIndex, toIndex);
+    const prevItems = items;
+    setItems(reorderMembersByIds(items, nextIds));
+    setSavingOrder(true);
+    setOrderNotice(null);
+
+    const result = await saveTeamGroupOrder(token, groupType, nextIds);
+    setSavingOrder(false);
+
+    if (!result.ok) {
+      setItems(prevItems);
+      if (result.status === 401) {
+        clearSession();
+        return;
+      }
+      setOrderNotice({ type: 'err', text: result.error || 'Could not save new order.' });
+      return;
+    }
+
+    setOrderNotice({ type: 'ok', text: 'Order saved & published live.' });
+    notifyLiveDataChanged();
+  };
+
+  const getReorderCardTools = (
+    member: TeamMemberRecord,
+    groupType: TeamGroupType,
+    idx: number,
+    groupItems: TeamMemberRecord[],
+    compactEdit = false
+  ) => {
+    const memberId = member.id;
+    if (!editMode || !memberId) {
+      return { dragProps: {}, overlayControls: null, highlightClass: '' };
+    }
+    const isDragging = draggedCard?.id === memberId;
+    const isDropTarget =
+      dragOverCardId === memberId &&
+      draggedCard?.groupType === groupType &&
+      draggedCard?.id !== memberId;
+
+    return {
+      dragProps: {
+        draggable: !savingOrder,
+        onDragStart: (e: React.DragEvent<HTMLDivElement>) => {
+          if (savingOrder) return;
+          setDraggedCard({ id: memberId, groupType });
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', String(memberId));
+        },
+        onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
+          if (!draggedCard || draggedCard.groupType !== groupType || draggedCard.id === memberId) {
+            return;
+          }
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          if (dragOverCardId !== memberId) setDragOverCardId(memberId);
+        },
+        onDragLeave: () => {
+          if (dragOverCardId === memberId) setDragOverCardId(null);
+        },
+        onDrop: (e: React.DragEvent<HTMLDivElement>) => {
+          e.preventDefault();
+          setDragOverCardId(null);
+          if (!draggedCard || draggedCard.groupType !== groupType) {
+            setDraggedCard(null);
+            return;
+          }
+          const fromIdx = groupItems.findIndex((item) => item.id === draggedCard.id);
+          setDraggedCard(null);
+          if (fromIdx >= 0 && fromIdx !== idx) {
+            void handleReorderGroup(groupType, fromIdx, idx);
+          }
+        },
+        onDragEnd: () => {
+          setDraggedCard(null);
+          setDragOverCardId(null);
+        },
+      },
+      highlightClass: `${isDropTarget ? 'ring-2 ring-amber-400 border-amber-400' : ''} ${
+        isDragging ? 'opacity-50' : ''
+      }`,
+      overlayControls: (
+        <>
+          <div className="absolute top-3 left-3 inline-flex items-center gap-0.5 rounded-lg bg-black/55 border border-white/15 px-1 py-0.5 text-slate-300">
+            <span
+              className="p-0.5 cursor-grab active:cursor-grabbing hover:text-amber-300"
+              title="Drag to reorder"
+            >
+              <GripVertical className="w-3.5 h-3.5" />
+            </span>
+            <button
+              type="button"
+              disabled={idx === 0 || savingOrder}
+              onClick={() => void handleReorderGroup(groupType, idx, idx - 1)}
+              aria-label={`Move ${member.name} earlier`}
+              className="p-0.5 hover:text-white disabled:opacity-30 disabled:pointer-events-none"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={idx === groupItems.length - 1 || savingOrder}
+              onClick={() => void handleReorderGroup(groupType, idx, idx + 1)}
+              aria-label={`Move ${member.name} later`}
+              className="p-0.5 hover:text-white disabled:opacity-30 disabled:pointer-events-none"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setEditingMember(member)}
+            aria-label={`Edit ${member.name}`}
+            className="absolute top-3 right-3 inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-lg bg-fuchsia-500/20 text-fuchsia-200 border border-fuchsia-400/35 hover:bg-fuchsia-500/30"
+          >
+            <Pencil className="w-3 h-3" /> {!compactEdit && 'Edit'}
+          </button>
+        </>
+      ),
+    };
+  };
+
+  const renderPatronCard = (
+    member: TeamMemberRecord,
+    idx: number,
+    groupItems: TeamMemberRecord[]
+  ) => {
+    const groupType = member.groupType;
+    const { dragProps, overlayControls, highlightClass } = getReorderCardTools(
+      member,
+      groupType,
+      idx,
+      groupItems
+    );
+    return (
+      <div
+        key={member.id ?? `${groupType}-${member.name}`}
+        {...dragProps}
+        className={`relative stage-glass flex flex-col items-center text-center gap-4 p-6 sm:p-7 border border-white/10 rounded-2xl hover:border-amber-400/40 transition-colors ${highlightClass}`}
+      >
+        {overlayControls}
+        <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden bg-[#131426] border-2 border-amber-400/35 shrink-0 shadow-lg shadow-black/40">
+          <SafeImage
+            src={member.image}
+            alt={member.name}
+            className="w-full h-full object-cover object-top"
+            fallbackLabel={member.name}
+          />
+        </div>
+        <div className="min-w-0 space-y-1">
+          <p
+            className={`text-xs font-semibold uppercase tracking-wider ${
+              groupType === 'advisors' ? 'text-amber-300' : 'text-violet-300'
+            }`}
+          >
+            {member.role}
+          </p>
+          <h3 className="font-display text-lg sm:text-xl font-bold text-white">{member.name}</h3>
+          <p className="text-xs sm:text-sm text-slate-400">{member.dept}</p>
+        </div>
       </div>
-      <div className="min-w-0 space-y-1">
-        <p
-          className={`text-xs font-semibold uppercase tracking-wider ${
-            member.groupType === 'advisors' ? 'text-amber-300' : 'text-violet-300'
-          }`}
-        >
-          {member.role}
-        </p>
-        <h3 className="font-display text-lg sm:text-xl font-bold text-white">{member.name}</h3>
-        <p className="text-xs sm:text-sm text-slate-400">{member.dept}</p>
-      </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-16">
@@ -125,6 +299,25 @@ export function TeamPage() {
         )}
       </div>
 
+      {editMode && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border border-fuchsia-400/30 bg-fuchsia-500/10 text-xs text-slate-200">
+          <span>
+            Edit Mode active — drag &amp; drop cards (or use <strong className="text-white">◀ / ▶</strong>) within each section to reorder how members appear on the website.
+          </span>
+          {savingOrder ? (
+            <span className="font-semibold text-amber-300">Saving order...</span>
+          ) : orderNotice ? (
+            <span
+              className={`font-semibold ${
+                orderNotice.type === 'err' ? 'text-rose-300' : 'text-emerald-300'
+              }`}
+            >
+              {orderNotice.text}
+            </span>
+          ) : null}
+        </div>
+      )}
+
       {/* Institute Leadership & Advisors */}
       <section className="space-y-6">
         <h2 className="font-display text-xl font-bold text-white pb-3 border-b border-white/10">
@@ -132,7 +325,7 @@ export function TeamPage() {
         </h2>
         {leadership.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 max-w-4xl mx-auto">
-            {leadership.map(renderPatronCard)}
+            {leadership.map((member, idx) => renderPatronCard(member, idx, leadership))}
           </div>
         )}
         {advisors.length > 0 && (
@@ -143,7 +336,7 @@ export function TeamPage() {
                 : 'grid grid-cols-1 sm:grid-cols-2 gap-6 max-w-4xl mx-auto'
             }
           >
-            {advisors.map(renderPatronCard)}
+            {advisors.map((member, idx) => renderPatronCard(member, idx, advisors))}
           </div>
         )}
       </section>
@@ -164,44 +357,44 @@ export function TeamPage() {
                 : 'grid-cols-1 sm:grid-cols-2 max-w-4xl mx-auto'
             }`}
           >
-            {webTeam.map((member) => (
-              <div
-                key={member.id ?? `${member.groupType}-${member.name}`}
-                className="relative stage-glass flex flex-col items-center text-center gap-3.5 p-6 border border-white/10 rounded-2xl hover:border-violet-400/40 transition-colors"
-              >
-                {editMode && member.id && (
-                  <button
-                    type="button"
-                    onClick={() => setEditingMember(member)}
-                    aria-label={`Edit ${member.name}`}
-                    className="absolute top-3 right-3 inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-lg bg-fuchsia-500/20 text-fuchsia-200 border border-fuchsia-400/35 hover:bg-fuchsia-500/30"
-                  >
-                    <Pencil className="w-3 h-3" /> Edit
-                  </button>
-                )}
-                <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full overflow-hidden bg-gradient-to-br from-violet-600/30 to-fuchsia-600/20 border-2 border-violet-400/35 shrink-0 flex items-center justify-center shadow-lg shadow-black/40">
-                  {member.image ? (
-                    <SafeImage
-                      src={member.image}
-                      alt={member.name}
-                      className="w-full h-full object-cover object-top"
-                      fallbackLabel={member.name}
-                    />
-                  ) : (
-                    <span className="font-display text-xl font-bold text-amber-300 tracking-wide">
-                      {getInitials(member.name)}
-                    </span>
-                  )}
+            {webTeam.map((member, idx) => {
+              const { dragProps, overlayControls, highlightClass } = getReorderCardTools(
+                member,
+                'web',
+                idx,
+                webTeam
+              );
+              return (
+                <div
+                  key={member.id ?? `${member.groupType}-${member.name}`}
+                  {...dragProps}
+                  className={`relative stage-glass flex flex-col items-center text-center gap-3.5 p-6 border border-white/10 rounded-2xl hover:border-violet-400/40 transition-colors ${highlightClass}`}
+                >
+                  {overlayControls}
+                  <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full overflow-hidden bg-gradient-to-br from-violet-600/30 to-fuchsia-600/20 border-2 border-violet-400/35 shrink-0 flex items-center justify-center shadow-lg shadow-black/40">
+                    {member.image ? (
+                      <SafeImage
+                        src={member.image}
+                        alt={member.name}
+                        className="w-full h-full object-cover object-top"
+                        fallbackLabel={member.name}
+                      />
+                    ) : (
+                      <span className="font-display text-xl font-bold text-amber-300 tracking-wide">
+                        {getInitials(member.name)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-xs font-semibold text-violet-300 uppercase tracking-wider">
+                      {member.role}
+                    </p>
+                    <h3 className="font-display text-lg font-bold text-white">{member.name}</h3>
+                    <p className="text-xs sm:text-sm text-slate-400">{member.dept}</p>
+                  </div>
                 </div>
-                <div className="min-w-0 space-y-1">
-                  <p className="text-xs font-semibold text-violet-300 uppercase tracking-wider">
-                    {member.role}
-                  </p>
-                  <h3 className="font-display text-lg font-bold text-white">{member.name}</h3>
-                  <p className="text-xs sm:text-sm text-slate-400">{member.dept}</p>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -212,42 +405,43 @@ export function TeamPage() {
           Coordinators
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          {students.map((member) => (
-            <div
-              key={member.id ?? member.name}
-              className="relative stage-glass p-5 border border-white/10 rounded-2xl flex flex-col items-center text-center space-y-3 hover:border-violet-400/40 transition-colors"
-            >
-              {editMode && member.id && (
-                <button
-                  type="button"
-                  onClick={() => setEditingMember(member)}
-                  aria-label={`Edit ${member.name}`}
-                  className="absolute top-3 right-3 inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-lg bg-fuchsia-500/20 text-fuchsia-200 border border-fuchsia-400/35 hover:bg-fuchsia-500/30"
-                >
-                  <Pencil className="w-3 h-3" />
-                </button>
-              )}
-              <div className="w-24 h-24 rounded-full overflow-hidden bg-[#131426] border-2 border-violet-400/30">
-                <SafeImage
-                  src={member.image}
-                  alt={member.name}
-                  className="w-full h-full object-cover object-top"
-                  fallbackLabel={member.name}
-                />
+          {students.map((member, idx) => {
+            const { dragProps, overlayControls, highlightClass } = getReorderCardTools(
+              member,
+              'students',
+              idx,
+              students,
+              true
+            );
+            return (
+              <div
+                key={member.id ?? member.name}
+                {...dragProps}
+                className={`relative stage-glass p-5 border border-white/10 rounded-2xl flex flex-col items-center text-center space-y-3 hover:border-violet-400/40 transition-colors ${highlightClass}`}
+              >
+                {overlayControls}
+                <div className="w-24 h-24 rounded-full overflow-hidden bg-[#131426] border-2 border-violet-400/30">
+                  <SafeImage
+                    src={member.image}
+                    alt={member.name}
+                    className="w-full h-full object-cover object-top"
+                    fallbackLabel={member.name}
+                  />
+                </div>
+                <div className="space-y-1 min-w-0 w-full">
+                  <p className="text-xs font-semibold text-amber-300 leading-snug">{member.role}</p>
+                  <h3 className="font-display text-base font-bold text-white">{member.name}</h3>
+                  <p className="text-xs text-slate-400">{member.dept}</p>
+                  {member.phone && (
+                    <p className="inline-flex items-center justify-center gap-1 text-xs text-slate-300 tabular-nums pt-0.5">
+                      <Phone className="w-3 h-3 text-violet-400" />
+                      {member.phone}
+                    </p>
+                  )}
+                </div>
               </div>
-              <div className="space-y-1 min-w-0 w-full">
-                <p className="text-xs font-semibold text-amber-300 leading-snug">{member.role}</p>
-                <h3 className="font-display text-base font-bold text-white">{member.name}</h3>
-                <p className="text-xs text-slate-400">{member.dept}</p>
-                {member.phone && (
-                  <p className="inline-flex items-center justify-center gap-1 text-xs text-slate-300 tabular-nums pt-0.5">
-                    <Phone className="w-3 h-3 text-violet-400" />
-                    {member.phone}
-                  </p>
-                )}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
