@@ -1590,4 +1590,147 @@ describe('Phase 1 Security & Access Controls', () => {
       4_000_000
     );
   });
+
+  it('protects homepage gallery uploads from bots, validates magic bytes, uploads to Gallery Drive folder, cleans up temp storage, and enforces rate limits', async () => {
+    const app = createApiApp();
+    mockState.storageObjects.clear();
+
+    const tinyPng = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]);
+    const tinyPngDataUrl = `data:image/png;base64,${tinyPng.toString('base64')}`;
+
+    process.env.GOOGLE_DRIVE_WEBHOOK_URL = 'https://script.google.com/macros/s/mock-gallery/exec';
+    process.env.GOOGLE_DRIVE_WEBHOOK_SECRET = 'drive-gallery-secret';
+
+    const originalFetch = globalThis.fetch;
+    const driveUploads: Array<{ folderId?: string; filename?: string; description?: string }> = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('mock-gallery')) {
+        const payload = JSON.parse(String(init?.body || '{}'));
+        driveUploads.push({
+          folderId: payload.folderId,
+          filename: payload.filename,
+          description: payload.description,
+        });
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            fileId: 'gallery-drive-file-999',
+            webViewLink: 'https://drive.google.com/file/d/gallery-drive-file-999/view',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return originalFetch(input as RequestInfo | URL, init);
+    });
+
+    try {
+      // 1. Bots fail Turnstile on upload-init and direct upload
+      const botInitMissing = await sendAppRequest(app, 'POST', '/api/gallery/upload-init', {
+        body: { mimeType: 'image/png', fileSize: tinyPng.length, turnstileToken: '' },
+      });
+      expect(botInitMissing.status).toBe(400);
+
+      const botInitInvalid = await sendAppRequest(app, 'POST', '/api/gallery/upload-init', {
+        body: { mimeType: 'image/png', fileSize: tinyPng.length, turnstileToken: 'bad-token' },
+      });
+      expect(botInitInvalid.status).toBe(400);
+
+      const botDirect = await sendAppRequest(app, 'POST', '/api/gallery/upload', {
+        headers: { 'x-forwarded-for': '198.51.100.40' },
+        body: {
+          uploaderName: 'Bot',
+          turnstileToken: 'bad-token',
+          photo: { dataUrl: tinyPngDataUrl },
+        },
+      });
+      expect(botDirect.status).toBe(400);
+
+      // 2. Forged proof token is rejected without bypassing Turnstile
+      const forgedProof = await sendAppRequest(app, 'POST', '/api/gallery/upload', {
+        headers: { 'x-forwarded-for': '198.51.100.41' },
+        body: {
+          uploaderName: 'Forged User',
+          photoProofToken: 'forged.proof.token',
+          photoStoragePath: 'gallery-temp/GAL-fake.png',
+        },
+      });
+      expect(forgedProof.status).toBe(400);
+
+      // 3. Non-image payload is rejected by magic-byte inspection
+      const spoofedBytes = Buffer.from('not-actually-an-image-script-payload').toString('base64');
+      const nonImageRes = await sendAppRequest(app, 'POST', '/api/gallery/upload', {
+        headers: { 'x-forwarded-for': '198.51.100.42' },
+        body: {
+          uploaderName: 'Sneaky Bot',
+          turnstileToken: 'ok-token',
+          photo: { dataUrl: `data:image/png;base64,${spoofedBytes}` },
+        },
+      });
+      expect(nonImageRes.status).toBe(400);
+      expect(driveUploads).toHaveLength(0);
+
+      // 4. Signed upload-init -> Storage hop -> Drive upload into Gallery folder -> temp Storage cleaned up
+      const initRes = await sendAppRequest(app, 'POST', '/api/gallery/upload-init', {
+        headers: { 'x-forwarded-for': '198.51.100.43' },
+        body: {
+          mimeType: 'image/png',
+          fileSize: tinyPng.length,
+          turnstileToken: 'ok-token',
+        },
+      });
+      expect(initRes.status).toBe(200);
+      expect(initRes.body.directUploadAvailable).toBe(true);
+      expect(String(initRes.body.storagePath)).toMatch(/^gallery-temp\/GAL-/);
+      mockState.storageObjects.set(`face-of-the-fest/${initRes.body.storagePath}`, tinyPng);
+
+      const uploadRes = await sendAppRequest(app, 'POST', '/api/gallery/upload', {
+        headers: { 'x-forwarded-for': '198.51.100.43' },
+        body: {
+          uploaderName: 'Priya Singh',
+          caption: 'Surya Stage Finale',
+          photoStoragePath: initRes.body.storagePath,
+          photoProofToken: initRes.body.proofToken,
+        },
+      });
+      expect(uploadRes.status).toBe(201);
+      expect(uploadRes.body.ok).toBe(true);
+      expect(uploadRes.body.fileName).toMatch(/^Gallery_\d{8}_Priya_Singh_[A-Z0-9]+\.png$/);
+      expect(driveUploads).toHaveLength(1);
+      expect(driveUploads[0].folderId).toBe('1u4W1OAS2E_X3N-pJqOSIUOhom1lQKe14');
+      expect(driveUploads[0].description).toContain('Priya Singh');
+      expect(driveUploads[0].description).toContain('Surya Stage Finale');
+      // Temp Supabase Storage object is immediately removed after Drive confirmation
+      expect(mockState.storageObjects.size).toBe(0);
+
+      // 5. Rate limit caps uploads at 12 per hour per IP (12th overall succeeds, 13th returns 429)
+      for (let i = 0; i < 11; i++) {
+        const okLoop = await sendAppRequest(app, 'POST', '/api/gallery/upload-init', {
+          headers: { 'x-forwarded-for': '198.51.100.43' },
+          body: {
+            mimeType: 'image/png',
+            fileSize: tinyPng.length,
+            turnstileToken: 'ok-token',
+          },
+        });
+        expect(okLoop.status).toBe(200);
+      }
+      const rateLimitedRes = await sendAppRequest(app, 'POST', '/api/gallery/upload-init', {
+        headers: { 'x-forwarded-for': '198.51.100.43' },
+        body: {
+          mimeType: 'image/png',
+          fileSize: tinyPng.length,
+          turnstileToken: 'ok-token',
+        },
+      });
+      expect(rateLimitedRes.status).toBe(429);
+    } finally {
+      fetchSpy.mockRestore();
+      delete process.env.GOOGLE_DRIVE_WEBHOOK_URL;
+      delete process.env.GOOGLE_DRIVE_WEBHOOK_SECRET;
+      mockState.storageObjects.clear();
+    }
+  });
 });

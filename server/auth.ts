@@ -130,6 +130,49 @@ export function verifyPhotoUploadProof(token: string): PhotoUploadProofPayload |
   }
 }
 
+export interface GalleryUploadProofPayload {
+  path: string;
+  ip: string;
+  exp: number;
+}
+
+/** Signs a 15-minute HMAC proof confirming Turnstile & rate limits passed for a Gallery upload. */
+export function signGalleryUploadProof(params: { storagePath: string; ip: string }): string {
+  const secret = getSessionSecret();
+  if (!secret) {
+    throw new Error('SESSION_SECRET is required (min 32 characters) in production.');
+  }
+  const payload: GalleryUploadProofPayload = {
+    path: params.storagePath,
+    ip: params.ip,
+    exp: Math.floor(Date.now() / 1000) + 15 * 60,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(`gallery:${encoded}`).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifyGalleryUploadProof(token: string): GalleryUploadProofPayload | null {
+  const secret = getSessionSecret();
+  if (!secret || !token) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+  const expected = crypto.createHmac('sha256', secret).update(`gallery:${encoded}`).digest('base64url');
+  if (!timingSafeCompareStrings(sig, expected)) return null;
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encoded, 'base64url').toString('utf8')
+    ) as GalleryUploadProofPayload;
+    if (!parsed.exp || parsed.exp * 1000 < Date.now()) return null;
+    if (typeof parsed.path !== 'string' || !parsed.ip) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export function verifyOrganizerToken(token: string): TokenPayload | null {
   const secret = getSessionSecret();
   if (!secret) return null;

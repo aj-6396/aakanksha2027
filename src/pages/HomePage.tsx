@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Bell,
   Calendar,
+  Camera,
   Download,
   FileText,
   Flame,
@@ -40,6 +41,7 @@ import {
   SponsorEditModal,
 } from '../components/InlineEditModals';
 import type { FestivalEvent } from '../data/events';
+import { GalleryUploadModal } from '../components/GalleryUploadModal';
 
 type PhaseOption =
   | 'Phase 1 (Prelims & Written)'
@@ -68,6 +70,7 @@ export function HomePage() {
   >(undefined);
   const [editingEvent, setEditingEvent] = useState<FestivalEvent | null>(null);
   const [editingSponsor, setEditingSponsor] = useState<SponsorRecord | null | undefined>(undefined);
+  const [showGalleryUpload, setShowGalleryUpload] = useState(false);
 
   const handleAddToHome = async () => {
     const outcome = await promptInstall();
@@ -202,6 +205,14 @@ export function HomePage() {
                     Add to Home Screen
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setShowGalleryUpload(true)}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 sm:py-3.5 text-sm font-semibold text-white bg-fuchsia-500/15 border border-fuchsia-400/35 rounded-xl hover:bg-fuchsia-500/25 transition-colors whitespace-nowrap"
+                >
+                  <Camera className="w-4 h-4 text-amber-300" />
+                  Upload Photo to Gallery
+                </button>
               </div>
 
               {showInstallHelp && !isInstalled && (
@@ -728,6 +739,9 @@ export function HomePage() {
       )}
       {editingSponsor !== undefined && (
         <SponsorEditModal sponsor={editingSponsor} onClose={() => setEditingSponsor(undefined)} />
+      )}
+      {showGalleryUpload && (
+        <GalleryUploadModal onClose={() => setShowGalleryUpload(false)} />
       )}
     </div>
   );

@@ -38,16 +38,20 @@ import {
   requireAdmin,
   requireOrganizerPermission,
   requireSuperadmin,
+  signGalleryUploadProof,
   signOrganizerToken,
   signPhotoUploadProof,
+  verifyGalleryUploadProof,
   verifyPhotoUploadProof,
 } from './auth.ts';
 import { getTurnstileConfigError, getTurnstileSiteKey, verifyTurnstileToken } from './turnstile.ts';
 import { writeAuditLog } from './audit.ts';
 import {
+  buildGalleryPhotoFilename,
   buildParticipantPhotoFilename,
   detectImageType,
   downloadPhotoFromGoogleDrive,
+  getGalleryFolderId,
   getGoogleDriveDirectDownloadUrl,
   isGoogleDriveConfigured,
   uploadPhotoToGoogleDrive,
@@ -156,7 +160,7 @@ export function createApiApp() {
   const defaultJsonParser = express.json({ limit: '128kb' });
   const uploadJsonParser = express.json({ limit: '4mb' });
   app.use((req, res, next) => {
-    if (req.path === '/api/registrations') {
+    if (req.path === '/api/registrations' || req.path === '/api/gallery/upload') {
       return uploadJsonParser(req, res, next);
     }
     return defaultJsonParser(req, res, next);
@@ -785,6 +789,179 @@ export function createApiApp() {
       return res.json({ settings: serializeSiteSettings(DEFAULT_SITE_SETTINGS_ROW) });
     }
     return res.json({ settings: serializeSiteSettings(data as SiteSettingsRow) });
+  });
+
+  app.post('/api/gallery/upload-init', async (req: Request, res: Response) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+    const turnstileErr = getTurnstileConfigError();
+    if (turnstileErr) return res.status(503).json({ error: turnstileErr });
+    if (!getSessionSecret()) {
+      return res.status(503).json({ error: 'Server session secret is not configured.' });
+    }
+    if (!isGoogleDriveConfigured()) {
+      return res.status(503).json({
+        error: 'Gallery Google Drive upload is not configured on the server yet.',
+      });
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const mimeType = cleanText(body.mimeType, 40).toLowerCase();
+    const fileSize = Number(body.fileSize);
+    const turnstileToken = typeof body.turnstileToken === 'string' ? body.turnstileToken : '';
+    const ip = extractClientIp(req);
+
+    const human = await verifyTurnstileToken(turnstileToken, ip);
+    if (!human.success) {
+      return res.status(400).json({ error: human.error || 'Human verification failed.' });
+    }
+
+    const allowed = await enforceDbRateLimits(req, res, [
+      { key: `gallery:ip:${ip}`, max: 12, windowSeconds: 3600 },
+      { key: 'gallery:global', max: 120, windowSeconds: 900 },
+    ]);
+    if (!allowed) return;
+
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
+      return res.status(400).json({ error: 'Only JPG, PNG, or WebP images are allowed.' });
+    }
+    if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > 52_428_800) {
+      return res.status(400).json({ error: 'Image size must be between 1 byte and 50 MB.' });
+    }
+
+    const storageBucket = supabaseAdmin.storage?.from('face-of-the-fest');
+    if (storageBucket?.createSignedUploadUrl) {
+      const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+      const storagePath = `gallery-temp/GAL-${Date.now()}-${randomCodeSuffix()}.${ext}`;
+      const { data: signed, error: signErr } = await storageBucket.createSignedUploadUrl(storagePath);
+      if (!signErr && signed?.token) {
+        return res.json({
+          directUploadAvailable: true,
+          storagePath,
+          signedToken: signed.token,
+          proofToken: signGalleryUploadProof({ storagePath, ip }),
+        });
+      }
+    }
+
+    return res.json({
+      directUploadAvailable: false,
+      proofToken: signGalleryUploadProof({ storagePath: '', ip }),
+    });
+  });
+
+  app.post('/api/gallery/upload', async (req: Request, res: Response) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+    const turnstileErr = getTurnstileConfigError();
+    if (turnstileErr) return res.status(503).json({ error: turnstileErr });
+    if (!isGoogleDriveConfigured()) {
+      return res.status(503).json({
+        error: 'Gallery Google Drive upload is not configured on the server yet.',
+      });
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const uploaderName = cleanText(body.uploaderName, 60) || 'Festival Visitor';
+    const caption = cleanText(body.caption, 200);
+    const incomingPath = cleanText(body.photoStoragePath, 240);
+    const incomingProof = typeof body.photoProofToken === 'string' ? body.photoProofToken : '';
+    const turnstileToken = typeof body.turnstileToken === 'string' ? body.turnstileToken : '';
+    const ip = extractClientIp(req);
+
+    if (incomingProof) {
+      const proof = verifyGalleryUploadProof(incomingProof);
+      if (!proof || proof.ip !== ip || proof.path !== incomingPath) {
+        return res.status(400).json({
+          error: 'Upload verification expired or invalid. Please complete the human check again.',
+        });
+      }
+    } else {
+      const human = await verifyTurnstileToken(turnstileToken, ip);
+      if (!human.success) {
+        return res.status(400).json({ error: human.error || 'Human verification failed.' });
+      }
+      const allowed = await enforceDbRateLimits(req, res, [
+        { key: `gallery:ip:${ip}`, max: 12, windowSeconds: 3600 },
+        { key: 'gallery:global', max: 120, windowSeconds: 900 },
+      ]);
+      if (!allowed) return;
+    }
+
+    const storageBucket = supabaseAdmin.storage?.from('face-of-the-fest');
+    let photoBuffer: Buffer;
+
+    try {
+      if (incomingPath) {
+        if (!incomingPath.startsWith('gallery-temp/') || !storageBucket?.download) {
+          return res.status(400).json({ error: 'Invalid temporary gallery upload reference.' });
+        }
+        const { data: blob, error: dlErr } = await storageBucket.download(incomingPath);
+        if (dlErr || !blob) {
+          return res.status(400).json({
+            error: 'Uploaded image was not found in temporary storage. Please try again.',
+          });
+        }
+        photoBuffer = Buffer.from(await blob.arrayBuffer());
+        if (photoBuffer.length < 12 || photoBuffer.length > 52_428_800) {
+          return res.status(400).json({ error: 'Image must be between 12 bytes and 50 MB.' });
+        }
+      } else {
+        const photoInput = body.photo as { dataUrl?: unknown; base64?: unknown } | undefined;
+        const rawBase64 =
+          typeof photoInput?.dataUrl === 'string'
+            ? photoInput.dataUrl
+            : typeof photoInput?.base64 === 'string'
+            ? photoInput.base64
+            : '';
+        const stripped = rawBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/i, '').trim();
+        if (!stripped) {
+          return res.status(400).json({ error: 'Please choose an image (JPG, PNG, or WebP) to upload.' });
+        }
+        photoBuffer = Buffer.from(stripped, 'base64');
+        if (photoBuffer.length < 12 || photoBuffer.length > 3_200_000) {
+          return res.status(400).json({
+            error: 'Direct inline image exceeds 3 MB; please upload via the website button.',
+          });
+        }
+      }
+
+      const detected = detectImageType(photoBuffer);
+      if (!detected) {
+        return res.status(400).json({ error: 'Only valid JPG, PNG, or WebP image files are accepted.' });
+      }
+
+      let signedDownloadUrl: string | undefined;
+      if (incomingPath && storageBucket?.createSignedUrl) {
+        const { data: dlSigned } = await storageBucket.createSignedUrl(incomingPath, 300);
+        signedDownloadUrl = dlSigned?.signedUrl;
+      }
+
+      const fileName = buildGalleryPhotoFilename(uploaderName, detected.ext);
+      const driveRes = await uploadPhotoToGoogleDrive({
+        buffer: photoBuffer,
+        mimeType: detected.mimeType,
+        filename: fileName,
+        folderId: getGalleryFolderId(),
+        signedDownloadUrl,
+        description: `AAKANKSHA 2027 Public Gallery Upload | By: ${uploaderName}${caption ? ` | Caption: ${caption}` : ''}`,
+      });
+
+      if (!driveRes) {
+        return res.status(503).json({ error: 'Google Drive upload did not complete.' });
+      }
+
+      return res.status(201).json({
+        ok: true,
+        fileName,
+        driveFileUrl: driveRes.webViewLink,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to save photo to Google Drive.';
+      return res.status(502).json({ error: `Gallery upload failed: ${msg}` });
+    } finally {
+      if (incomingPath && storageBucket?.remove) {
+        await storageBucket.remove([incomingPath]).catch(() => undefined);
+      }
+    }
   });
 
   app.post('/api/contact', async (req: Request, res: Response) => {

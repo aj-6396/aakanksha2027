@@ -1,6 +1,7 @@
-import { cleanText } from './utils.ts';
+import { cleanText, randomCodeSuffix } from './utils.ts';
 
 export const DEFAULT_FACE_FEST_FOLDER_ID = '1Xzc2yGe2k4AAOHGwV50hK97ILiFaSkym';
+export const DEFAULT_GALLERY_FOLDER_ID = '1u4W1OAS2E_X3N-pJqOSIUOhom1lQKe14';
 
 export interface DetectedImage {
   mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
@@ -53,8 +54,22 @@ export function buildParticipantPhotoFilename(
   return `${safeName}_${safeRoll}_${safeCode}.${safeExt}`;
 }
 
+export function buildGalleryPhotoFilename(uploaderName: string, ext: string): string {
+  const safeUploader =
+    cleanText(uploaderName, 40)
+      .replace(/[^a-zA-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'Guest';
+  const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const safeExt = ext === 'png' || ext === 'webp' ? ext : 'jpg';
+  return `Gallery_${datePart}_${safeUploader}_${randomCodeSuffix()}.${safeExt}`;
+}
+
 export function getFaceFestFolderId(): string {
   return process.env.GOOGLE_DRIVE_FACE_FEST_FOLDER_ID?.trim() || DEFAULT_FACE_FEST_FOLDER_ID;
+}
+
+export function getGalleryFolderId(): string {
+  return process.env.GOOGLE_DRIVE_GALLERY_FOLDER_ID?.trim() || DEFAULT_GALLERY_FOLDER_ID;
 }
 
 export function isGoogleDriveConfigured(): boolean {
@@ -95,8 +110,10 @@ export async function uploadPhotoToGoogleDrive(params: {
   buffer: Buffer;
   mimeType: string;
   filename: string;
+  folderId?: string;
+  description?: string;
   signedDownloadUrl?: string;
-  participant: {
+  participant?: {
     fullName: string;
     enrollmentNo: string;
     email: string;
@@ -104,7 +121,7 @@ export async function uploadPhotoToGoogleDrive(params: {
     registrationCode: string;
   };
 }): Promise<{ fileId: string; webViewLink: string } | null> {
-  const folderId = getFaceFestFolderId();
+  const folderId = params.folderId?.trim() || getFaceFestFolderId();
   const webhookUrl = process.env.GOOGLE_DRIVE_WEBHOOK_URL?.trim();
 
   if (webhookUrl) {
@@ -121,7 +138,8 @@ export async function uploadPhotoToGoogleDrive(params: {
         ...(useUrlFetch
           ? { fileUrl: params.signedDownloadUrl }
           : { base64Data: params.buffer.toString('base64'), fileUrl: params.signedDownloadUrl || '' }),
-        participant: params.participant,
+        ...(params.participant ? { participant: params.participant } : {}),
+        ...(params.description ? { description: params.description } : {}),
       }),
     });
     const text = await res.text();
@@ -146,10 +164,13 @@ export async function uploadPhotoToGoogleDrive(params: {
     process.env.GOOGLE_DRIVE_REFRESH_TOKEN?.trim()
   ) {
     const accessToken = await getOAuthAccessToken();
+    const defaultDescription = params.participant
+      ? `AAKANKSHA 2027 Face of the Fest | ${params.participant.fullName} | Roll: ${params.participant.enrollmentNo} | IG: ${params.participant.instagramId} | Code: ${params.participant.registrationCode}`
+      : 'AAKANKSHA 2027 Gallery Photo Upload';
     const metadataJson = JSON.stringify({
       name: params.filename,
       parents: [folderId],
-      description: `AAKANKSHA 2027 Face of the Fest | ${params.participant.fullName} | Roll: ${params.participant.enrollmentNo} | IG: ${params.participant.instagramId} | Code: ${params.participant.registrationCode}`,
+      description: params.description || defaultDescription,
     });
 
     // Resumable upload handles uncompressed original photos of any size cleanly
