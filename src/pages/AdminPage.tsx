@@ -16,6 +16,7 @@ import {
 import { FestivalAnnouncement, SponsorRecord, TeamMemberRecord } from '../data/events';
 import { EventWithCount } from '../hooks/useEvents';
 import { DEFAULT_SITE_SETTINGS, SiteSettings } from '../hooks/useSiteSettings';
+import { subscribeLiveTables } from '../lib/supabasePublic';
 import {
   AdminAuthGate,
   AdminStatus,
@@ -93,103 +94,127 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
     setDataError('Session expired or invalidated. Please sign in again.');
   }, [clearSession]);
 
-  const loadAllAdminData = useCallback(async () => {
-    if (!token || !organizerUser) return;
-    setLoadingData(true);
-    setDataError(null);
-    const headers = { Authorization: `Bearer ${token}` };
-    const isSuper = organizerUser.role === 'superadmin';
-    const perms = organizerUser.permissions || DEFAULT_ADMIN_PERMISSIONS;
+  const loadAllAdminData = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
+      if (!token || !organizerUser) return;
+      if (!silent) {
+        setLoadingData(true);
+      }
+      setDataError(null);
+      const headers = { Authorization: `Bearer ${token}` };
+      const isSuper = organizerUser.role === 'superadmin';
+      const perms = organizerUser.permissions || DEFAULT_ADMIN_PERMISSIONS;
 
-    try {
-      const ovPromise = fetch('/api/admin/overview', { headers });
-      const regPromise =
-        isSuper || perms.canViewRegistrations
-          ? fetch('/api/admin/events-with-registrations', { headers })
-          : Promise.resolve(null);
-      const evPromise = fetch('/api/events');
-      const annPromise =
-        isSuper || perms.canManageAnnouncements
-          ? fetch('/api/admin/announcements', { headers })
-          : Promise.resolve(null);
-      const teamPromise = isSuper ? fetch('/api/admin/team', { headers }) : Promise.resolve(null);
-      const spPromise = isSuper ? fetch('/api/admin/sponsors', { headers }) : Promise.resolve(null);
-      const inbPromise =
-        isSuper || perms.canManageInbox ? fetch('/api/admin/contacts', { headers }) : Promise.resolve(null);
-      const setPromise = fetch('/api/settings');
-      const sysPromise = isSuper ? fetch('/api/superadmin/system', { headers }) : Promise.resolve(null);
+      try {
+        const ovPromise = fetch('/api/admin/overview', { headers });
+        const regPromise =
+          isSuper || perms.canViewRegistrations
+            ? fetch('/api/admin/events-with-registrations', { headers })
+            : Promise.resolve(null);
+        const evPromise = fetch('/api/events');
+        const annPromise =
+          isSuper || perms.canManageAnnouncements
+            ? fetch('/api/admin/announcements', { headers })
+            : Promise.resolve(null);
+        const teamPromise = isSuper ? fetch('/api/admin/team', { headers }) : Promise.resolve(null);
+        const spPromise = isSuper ? fetch('/api/admin/sponsors', { headers }) : Promise.resolve(null);
+        const inbPromise =
+          isSuper || perms.canManageInbox
+            ? fetch('/api/admin/contacts', { headers })
+            : Promise.resolve(null);
+        const setPromise = fetch('/api/settings');
+        const sysPromise = isSuper ? fetch('/api/superadmin/system', { headers }) : Promise.resolve(null);
 
-      const [ovRes, regRes, evRes, annRes, teamRes, spRes, inbRes, setRes, sysRes] =
-        await Promise.all([
-          ovPromise,
-          regPromise,
-          evPromise,
-          annPromise,
-          teamPromise,
-          spPromise,
-          inbPromise,
-          setPromise,
-          sysPromise,
-        ]);
+        const [ovRes, regRes, evRes, annRes, teamRes, spRes, inbRes, setRes, sysRes] =
+          await Promise.all([
+            ovPromise,
+            regPromise,
+            evPromise,
+            annPromise,
+            teamPromise,
+            spPromise,
+            inbPromise,
+            setPromise,
+            sysPromise,
+          ]);
 
-      if (
-        [ovRes, regRes, annRes, teamRes, spRes, inbRes, sysRes].some(
-          (r) => r && r.status === 401
-        )
-      ) {
-        handleAuthExpired();
-        return;
-      }
+        if (
+          [ovRes, regRes, annRes, teamRes, spRes, inbRes, sysRes].some(
+            (r) => r && r.status === 401
+          )
+        ) {
+          handleAuthExpired();
+          return;
+        }
 
-      if (ovRes.ok) setOverview((await ovRes.json()) as AdminOverviewData);
-      if (regRes && regRes.ok) {
-        const d = (await regRes.json()) as { events: EventWithUsers[] };
-        setEventsData(d.events || []);
+        if (ovRes.ok) setOverview((await ovRes.json()) as AdminOverviewData);
+        if (regRes && regRes.ok) {
+          const d = (await regRes.json()) as { events: EventWithUsers[] };
+          setEventsData(d.events || []);
+        }
+        if (evRes.ok) {
+          const d = (await evRes.json()) as { events: EventWithCount[] };
+          const rawEvents = d.events || [];
+          const allowedCats = perms.allowedCategories || [];
+          setAllEvents(
+            isSuper || allowedCats.length === 0
+              ? rawEvents
+              : rawEvents.filter((ev) => allowedCats.includes(ev.category))
+          );
+        }
+        if (annRes && annRes.ok) {
+          const d = (await annRes.json()) as { announcements: FestivalAnnouncement[] };
+          setAnnouncements(d.announcements || []);
+        }
+        if (teamRes && teamRes.ok) {
+          const d = (await teamRes.json()) as { members: TeamMemberRecord[] };
+          setTeamMembers(d.members || []);
+        }
+        if (spRes && spRes.ok) {
+          const d = (await spRes.json()) as { sponsors: SponsorRecord[] };
+          setSponsors(d.sponsors || []);
+        }
+        if (inbRes && inbRes.ok) {
+          const d = (await inbRes.json()) as { messages: ContactMessageRecord[] };
+          setContacts(d.messages || []);
+        }
+        if (setRes.ok) {
+          const d = (await setRes.json()) as { settings?: SiteSettings };
+          if (d.settings) setSiteSettings(d.settings);
+        }
+        if (sysRes && sysRes.ok) {
+          setSystemData((await sysRes.json()) as SuperadminSystemData);
+        }
+      } catch {
+        if (!silent) {
+          setDataError('Network error while syncing organizer portal data.');
+        }
+      } finally {
+        if (!silent) {
+          setLoadingData(false);
+        }
       }
-      if (evRes.ok) {
-        const d = (await evRes.json()) as { events: EventWithCount[] };
-        const rawEvents = d.events || [];
-        const allowedCats = perms.allowedCategories || [];
-        setAllEvents(
-          isSuper || allowedCats.length === 0
-            ? rawEvents
-            : rawEvents.filter((ev) => allowedCats.includes(ev.category))
-        );
-      }
-      if (annRes && annRes.ok) {
-        const d = (await annRes.json()) as { announcements: FestivalAnnouncement[] };
-        setAnnouncements(d.announcements || []);
-      }
-      if (teamRes && teamRes.ok) {
-        const d = (await teamRes.json()) as { members: TeamMemberRecord[] };
-        setTeamMembers(d.members || []);
-      }
-      if (spRes && spRes.ok) {
-        const d = (await spRes.json()) as { sponsors: SponsorRecord[] };
-        setSponsors(d.sponsors || []);
-      }
-      if (inbRes && inbRes.ok) {
-        const d = (await inbRes.json()) as { messages: ContactMessageRecord[] };
-        setContacts(d.messages || []);
-      }
-      if (setRes.ok) {
-        const d = (await setRes.json()) as { settings?: SiteSettings };
-        if (d.settings) setSiteSettings(d.settings);
-      }
-      if (sysRes && sysRes.ok) {
-        setSystemData((await sysRes.json()) as SuperadminSystemData);
-      }
-    } catch {
-      setDataError('Network error while syncing organizer portal data.');
-    } finally {
-      setLoadingData(false);
-    }
-  }, [token, organizerUser, handleAuthExpired]);
+    },
+    [token, organizerUser, handleAuthExpired]
+  );
 
   useEffect(() => {
-    if (token) {
-      loadAllAdminData();
-    }
+    if (!token) return;
+    loadAllAdminData();
+    return subscribeLiveTables(
+      [
+        'events',
+        'announcements',
+        'team_members',
+        'sponsors',
+        'site_settings',
+        'registrations',
+        'contact_messages',
+        'organizers',
+      ],
+      () => loadAllAdminData({ silent: true })
+    );
   }, [token, loadAllAdminData]);
 
   if (!token || !organizerUser) {

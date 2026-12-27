@@ -76,6 +76,10 @@ export default defineConfig(({mode}) => {
               handler: 'NetworkOnly',
             },
             {
+              urlPattern: /^https:\/\/.*\.supabase\.co\/rest\/v1\//,
+              handler: 'NetworkOnly',
+            },
+            {
               urlPattern: /^\/img\//,
               handler: 'StaleWhileRevalidate',
               options: {

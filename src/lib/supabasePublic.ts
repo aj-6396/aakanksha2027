@@ -297,13 +297,26 @@ export function notifyLiveDataChanged() {
 export function subscribeLiveTables(tables: string[], onUpdate: () => void): () => void {
   let cancelled = false;
   let activeChannel: { unsubscribe: () => void } | null = null;
+  let debounceTimer: number | null = null;
+  const tableSet = new Set(tables);
 
-  const handleVisibility = () => {
-    if (document.visibilityState === 'visible') onUpdate();
+  const scheduleUpdate = () => {
+    if (cancelled) return;
+    if (debounceTimer !== null) {
+      window.clearTimeout(debounceTimer);
+    }
+    debounceTimer = window.setTimeout(() => {
+      debounceTimer = null;
+      if (!cancelled) onUpdate();
+    }, 150);
   };
 
-  window.addEventListener('focus', onUpdate);
-  window.addEventListener('aakanksha-live-refresh', onUpdate);
+  const handleVisibility = () => {
+    if (document.visibilityState === 'visible') scheduleUpdate();
+  };
+
+  window.addEventListener('focus', scheduleUpdate);
+  window.addEventListener('aakanksha-live-refresh', scheduleUpdate);
   document.addEventListener('visibilitychange', handleVisibility);
 
   getPublicSupabaseClient().then((client) => {
@@ -313,17 +326,30 @@ export function subscribeLiveTables(tables: string[], onUpdate: () => void): () 
       channel = channel.on(
         'postgres_changes',
         { event: '*', schema: 'public', table },
-        () => onUpdate()
+        () => scheduleUpdate()
       );
     }
+    channel = channel.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'realtime_signals' },
+      (payload) => {
+        const nextRow = payload.new as { table_name?: string } | null;
+        if (!nextRow?.table_name || tableSet.has(nextRow.table_name)) {
+          scheduleUpdate();
+        }
+      }
+    );
     channel.subscribe();
     activeChannel = channel;
   });
 
   return () => {
     cancelled = true;
-    window.removeEventListener('focus', onUpdate);
-    window.removeEventListener('aakanksha-live-refresh', onUpdate);
+    if (debounceTimer !== null) {
+      window.clearTimeout(debounceTimer);
+    }
+    window.removeEventListener('focus', scheduleUpdate);
+    window.removeEventListener('aakanksha-live-refresh', scheduleUpdate);
     document.removeEventListener('visibilitychange', handleVisibility);
     if (activeChannel) {
       activeChannel.unsubscribe();
