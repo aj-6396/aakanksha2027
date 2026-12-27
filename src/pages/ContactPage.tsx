@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2, Mail, MapPin, Phone } from 'lucide-react';
 import { useSiteSettings } from '../hooks/useSiteSettings';
+import { TurnstileWidget } from '../components/TurnstileWidget';
 
 export function ContactPage() {
   const { settings } = useSiteSettings();
@@ -8,6 +9,8 @@ export function ContactPage() {
   const [email, setEmail] = useState('');
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
@@ -15,14 +18,20 @@ export function ContactPage() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!turnstileToken) {
+      setError('Please complete the verification check before sending your message.');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch('/api/contact', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, subject, message }),
+        body: JSON.stringify({ name, email, subject, message, turnstileToken }),
       });
       const data = (await res.json()) as { error?: string };
+      setTurnstileToken('');
+      setTurnstileResetSignal((k) => k + 1);
       if (!res.ok) {
         setError(data.error || 'Could not send message.');
         return;
@@ -33,6 +42,8 @@ export function ContactPage() {
       setSubject('');
       setMessage('');
     } catch {
+      setTurnstileToken('');
+      setTurnstileResetSignal((k) => k + 1);
       setError('Network error while sending message.');
     } finally {
       setSubmitting(false);
@@ -56,7 +67,7 @@ export function ContactPage() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className={`grid grid-cols-1 ${settings.contactPhones ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-6`}>
         <div className="stage-glass p-6 border border-white/10 rounded-2xl space-y-2">
           <MapPin className="w-5 h-5 text-amber-400" />
           <h2 className="font-display text-base font-bold text-white">Venue</h2>
@@ -69,11 +80,13 @@ export function ContactPage() {
           <h2 className="font-display text-base font-bold text-white">Email</h2>
           <p className="text-sm text-slate-300">{settings.contactEmail}</p>
         </div>
-        <div className="stage-glass p-6 border border-white/10 rounded-2xl space-y-2">
-          <Phone className="w-5 h-5 text-fuchsia-400" />
-          <h2 className="font-display text-base font-bold text-white">Helpline</h2>
-          <p className="text-sm text-slate-300 tabular-nums">{settings.contactPhones}</p>
-        </div>
+        {settings.contactPhones && (
+          <div className="stage-glass p-6 border border-white/10 rounded-2xl space-y-2">
+            <Phone className="w-5 h-5 text-fuchsia-400" />
+            <h2 className="font-display text-base font-bold text-white">Helpline</h2>
+            <p className="text-sm text-slate-300 tabular-nums">{settings.contactPhones}</p>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
@@ -180,9 +193,13 @@ export function ContactPage() {
                 placeholder="Write your question..."
                 className={inputClass}
               />
+              <TurnstileWidget
+                onTokenChange={setTurnstileToken}
+                resetSignal={turnstileResetSignal}
+              />
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || !turnstileToken}
                 className="px-6 py-3 text-sm font-semibold text-slate-950 bg-gradient-to-r from-amber-400 to-yellow-300 rounded-xl hover:brightness-105 disabled:opacity-60 transition-all"
               >
                 {submitting ? 'Sending...' : 'Send Message'}

@@ -54,6 +54,7 @@ export interface TeamMemberRecord {
   image: string;
   email?: string;
   phone?: string;
+  showPhone?: boolean;
   instagram?: string;
   linkedin?: string;
   sortOrder?: number;

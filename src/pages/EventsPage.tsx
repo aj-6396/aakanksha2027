@@ -52,15 +52,17 @@ export function EventsPage() {
           </p>
         </div>
 
-        <a
-          href={settings.brochureUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-white/10 border border-white/15 rounded-xl hover:bg-white/15 transition-colors whitespace-nowrap shrink-0 self-start md:self-auto"
-        >
-          <FileText className="w-4 h-4 text-amber-400" />
-          Download Official Brochure (PDF)
-        </a>
+        {settings.brochureUrl && (
+          <a
+            href={settings.brochureUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-white/10 border border-white/15 rounded-xl hover:bg-white/15 transition-colors whitespace-nowrap shrink-0 self-start md:self-auto"
+          >
+            <FileText className="w-4 h-4 text-amber-400" />
+            Download Official Brochure (PDF)
+          </a>
+        )}
       </div>
 
       {settings.showRegistrationBanner && settings.registrationBanner && (

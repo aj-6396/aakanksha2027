@@ -15,14 +15,14 @@ export function ConsentPrompt() {
     const existing = getStoredConsent();
     return existing ? existing.cachingAndPreferences : true;
   });
-  const [agreedPolicies, setAgreedPolicies] = useState(true);
+  const [agreedPolicies, setAgreedPolicies] = useState(false);
   const [validationMsg, setValidationMsg] = useState<string | null>(null);
 
   useEffect(() => {
     const handleOpen = () => {
       const current = getStoredConsent();
       setCachingEnabled(current ? current.cachingAndPreferences : true);
-      setAgreedPolicies(true);
+      setAgreedPolicies(Boolean(current));
       setValidationMsg(null);
       setVisible(true);
     };

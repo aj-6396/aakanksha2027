@@ -81,15 +81,15 @@ export function CookiesPolicyPage() {
           <h2 className="font-display text-xl font-bold text-white">1. Categories of Cookies & Browser Storage</h2>
           <div className="space-y-4">
             <div className="p-4 rounded-xl bg-black/30 border border-white/10 space-y-1">
-              <p className="font-semibold text-white">A. Strictly Necessary (Always Active)</p>
+              <p className="font-semibold text-white">A. Strictly Necessary & Security Verification (Always Active)</p>
               <p className="text-xs text-slate-400">
-                Cookie / Storage key: <code className="text-amber-300">aakanksha_consent_v1</code> (180 days, <code className="text-slate-300">SameSite=Lax</code>). Stores your acknowledgement of our Privacy Policy, Terms of Use, and cookie choices, plus keeps secure form/organizer session state functional.
+                Storage key / Cookie: <code className="text-amber-300">aakanksha_consent_v1</code> (180 days, <code className="text-slate-300">SameSite=Lax</code>), plus Cloudflare Turnstile security verification challenges on registration, contact, and organizer sign-in forms. Organizer sessions use signed tokens held only in browser memory (never saved to persistent storage).
               </p>
             </div>
             <div className="p-4 rounded-xl bg-black/30 border border-white/10 space-y-1">
               <p className="font-semibold text-white">B. Performance Caching & UI Preferences (Optional)</p>
               <p className="text-xs text-slate-400">
-                Remembers interface convenience selections (such as your last browsed event category or schedule tab in <code className="text-amber-300">localStorage</code>) and enables fast repeat loads of images and bundled assets. We do <strong>not</strong> use advertising trackers, cross-site profiling pixels, or third-party ad cookies.
+                Remembers interface convenience selections (such as your last browsed event category or schedule tab in <code className="text-amber-300">aakanksha_ui_prefs</code> inside <code className="text-amber-300">localStorage</code>) and enables fast repeat loads of images and bundled assets. We do <strong>not</strong> use advertising trackers, cross-site profiling pixels, or third-party ad cookies.
               </p>
             </div>
           </div>

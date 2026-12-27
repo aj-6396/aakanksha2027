@@ -228,6 +228,7 @@ export function AdminTeamSponsorsTab({
   const [mDept, setMDept] = useState('Institute of Science, BHU');
   const [mGroup, setMGroup] = useState<'leadership' | 'advisors' | 'web' | 'students'>('students');
   const [mPhone, setMPhone] = useState('');
+  const [mShowPhone, setMShowPhone] = useState(false);
   const [mImage, setMImage] = useState('/img/logo.png');
 
   const [editingMemberId, setEditingMemberId] = useState<number | null>(null);
@@ -235,6 +236,8 @@ export function AdminTeamSponsorsTab({
   const [emRole, setEmRole] = useState('');
   const [emDept, setEmDept] = useState('');
   const [emGroup, setEmGroup] = useState<'leadership' | 'advisors' | 'web' | 'students'>('students');
+  const [emPhone, setEmPhone] = useState('');
+  const [emShowPhone, setEmShowPhone] = useState(false);
   const [emImage, setEmImage] = useState('');
 
   const [sName, setSName] = useState('');
@@ -256,6 +259,7 @@ export function AdminTeamSponsorsTab({
         role: mRole,
         dept: mDept,
         phone: mPhone,
+        showPhone: mShowPhone,
         image: mImage,
       }),
     });
@@ -264,6 +268,7 @@ export function AdminTeamSponsorsTab({
     setMName('');
     setMRole('');
     setMPhone('');
+    setMShowPhone(false);
     onRefresh();
   };
 
@@ -284,6 +289,8 @@ export function AdminTeamSponsorsTab({
     setEmRole(m.role);
     setEmDept(m.dept);
     setEmGroup(m.groupType);
+    setEmPhone(m.phone || '');
+    setEmShowPhone(Boolean(m.showPhone));
     setEmImage(m.image);
   };
 
@@ -300,6 +307,8 @@ export function AdminTeamSponsorsTab({
         role: emRole,
         dept: emDept,
         groupType: emGroup,
+        phone: emPhone,
+        showPhone: emShowPhone,
         image: emImage,
       }),
     });
@@ -399,6 +408,15 @@ export function AdminTeamSponsorsTab({
               className={inputClass}
             />
           </div>
+          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={mShowPhone}
+              onChange={(e) => setMShowPhone(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-white/25 bg-black/40 text-amber-400"
+            />
+            <span>Show phone number publicly (off by default)</span>
+          </label>
           <button
             type="submit"
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-400 rounded-lg hover:bg-amber-300"
@@ -488,6 +506,22 @@ export function AdminTeamSponsorsTab({
                       placeholder="Photo URL"
                       className={inputClass}
                     />
+                    <input
+                      type="text"
+                      value={emPhone}
+                      onChange={(e) => setEmPhone(e.target.value)}
+                      placeholder="Phone (optional)"
+                      className={inputClass}
+                    />
+                    <label className="sm:col-span-2 flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={emShowPhone}
+                        onChange={(e) => setEmShowPhone(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-white/25 bg-black/40 text-amber-400"
+                      />
+                      <span>Show phone number publicly</span>
+                    </label>
                     <button
                       type="button"
                       onClick={() => saveEditMember(m.id!)}

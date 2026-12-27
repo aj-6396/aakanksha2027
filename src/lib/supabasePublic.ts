@@ -8,7 +8,9 @@ import type {
 import type { SiteSettings } from '../hooks/useSiteSettings';
 
 let cachedClient: SupabaseClient | null = null;
-let configAttempted = false;
+let cachedTurnstileSiteKey: string | null = null;
+let publicConfigPromise: Promise<{ url: string; publishableKey: string; turnstileSiteKey: string } | null> | null =
+  null;
 
 function buildClient(url: string, key: string): SupabaseClient | null {
   if (!url || !key) return null;
@@ -24,6 +26,50 @@ function buildClient(url: string, key: string): SupabaseClient | null {
   return cachedClient;
 }
 
+async function fetchPublicConfigOnce() {
+  if (!publicConfigPromise) {
+    publicConfigPromise = (async () => {
+      try {
+        const res = await fetch('/api/public-config', { cache: 'no-store' });
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok || !ct.includes('application/json')) return null;
+        const data = (await res.json()) as {
+          url?: string;
+          publishableKey?: string;
+          turnstileSiteKey?: string;
+        };
+        return {
+          url: (data.url || '').trim(),
+          publishableKey: (data.publishableKey || '').trim(),
+          turnstileSiteKey: (data.turnstileSiteKey || '').trim(),
+        };
+      } catch {
+        return null;
+      }
+    })();
+  }
+  return publicConfigPromise;
+}
+
+export async function fetchTurnstileSiteKey(): Promise<string> {
+  if (cachedTurnstileSiteKey !== null) return cachedTurnstileSiteKey;
+  const compileSiteKey =
+    typeof __AAKANKSHA_TURNSTILE_SITE_KEY__ === 'string'
+      ? __AAKANKSHA_TURNSTILE_SITE_KEY__.trim()
+      : '';
+  if (compileSiteKey) {
+    cachedTurnstileSiteKey = compileSiteKey;
+    return cachedTurnstileSiteKey;
+  }
+  const config = await fetchPublicConfigOnce();
+  if (config?.turnstileSiteKey) {
+    cachedTurnstileSiteKey = config.turnstileSiteKey;
+    return cachedTurnstileSiteKey;
+  }
+  cachedTurnstileSiteKey = import.meta.env.DEV ? '1x00000000000000000000AA' : '';
+  return cachedTurnstileSiteKey;
+}
+
 export async function getPublicSupabaseClient(): Promise<SupabaseClient | null> {
   if (cachedClient) return cachedClient;
 
@@ -36,18 +82,9 @@ export async function getPublicSupabaseClient(): Promise<SupabaseClient | null> 
     return buildClient(compileUrl, compileKey);
   }
 
-  if (configAttempted) return null;
-  configAttempted = true;
-
-  try {
-    const res = await fetch('/api/public-config', { cache: 'no-store' });
-    const ct = res.headers.get('content-type') || '';
-    if (!res.ok || !ct.includes('application/json')) return null;
-    const data = (await res.json()) as { url?: string; publishableKey?: string };
-    return buildClient((data.url || '').trim(), (data.publishableKey || '').trim());
-  } catch {
-    return null;
-  }
+  const config = await fetchPublicConfigOnce();
+  if (!config) return null;
+  return buildClient(config.url, config.publishableKey);
 }
 
 async function fetchApiJson<T>(url: string): Promise<T | null> {
@@ -86,8 +123,8 @@ export async function fetchLiveTeam(): Promise<{
   if (!client) return null;
 
   const { data, error } = await client
-    .from('team_members')
-    .select('*')
+    .from('team_members_public')
+    .select('id, group_type, name, role, dept, image, email, phone, instagram, linkedin, sort_order')
     .order('sort_order', { ascending: true })
     .order('id', { ascending: true });
 
@@ -128,7 +165,9 @@ export async function fetchLiveEvents(): Promise<(FestivalEvent & { registeredCo
 
   const { data, error } = await client
     .from('events')
-    .select('*')
+    .select(
+      'slug, code, serial_no, title, category, category_slug, participation_type, min_team_size, max_team_size, max_accompanists, allotted_minutes, schedule_date, schedule_time, phase, venue, image, short_description, extra_field_label, extra_field_options, accompaniment_label, accompaniment_options, rules, registration_open'
+    )
     .order('serial_no', { ascending: true })
     .order('title', { ascending: true });
 
@@ -175,7 +214,7 @@ export async function fetchLiveAnnouncements(): Promise<FestivalAnnouncement[] |
 
   const { data, error } = await client
     .from('announcements')
-    .select('*')
+    .select('id, title, summary, tag, link, pinned, published, created_at')
     .eq('published', true)
     .order('pinned', { ascending: false })
     .order('created_at', { ascending: false })
@@ -203,7 +242,7 @@ export async function fetchLiveSponsors(): Promise<SponsorRecord[] | null> {
 
   const { data, error } = await client
     .from('sponsors')
-    .select('*')
+    .select('id, name, tier, image, website, active, sort_order')
     .eq('active', true)
     .order('sort_order', { ascending: true })
     .order('id', { ascending: true });
@@ -229,7 +268,9 @@ export async function fetchLiveSiteSettings(): Promise<Partial<SiteSettings> | n
 
   const { data, error } = await client
     .from('site_settings')
-    .select('*')
+    .select(
+      'dates_badge, hero_tagline, schedule_subtitle, registration_banner, show_registration_banner, brochure_url, contact_email, contact_phones'
+    )
     .eq('id', 1)
     .maybeSingle();
 

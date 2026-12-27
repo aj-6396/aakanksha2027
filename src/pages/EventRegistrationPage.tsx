@@ -15,6 +15,7 @@ import {
 import { BHU_DEPARTMENTS, COURSE_YEARS, FESTIVAL_EVENTS } from '../data/events';
 import { useEvents } from '../hooks/useEvents';
 import { SafeImage } from '../components/SafeImage';
+import { TurnstileWidget } from '../components/TurnstileWidget';
 
 interface RegistrationReceipt {
   registrationCode: string;
@@ -58,11 +59,26 @@ export function EventRegistrationPage() {
   const [courseYear, setCourseYear] = useState(COURSE_YEARS[0]);
   const [teamName, setTeamName] = useState('');
   const [teamMembers, setTeamMembers] = useState<string[]>([]);
+  const [verificationCode, setVerificationCode] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpCooldown, setOtpCooldown] = useState(0);
+  const [otpStatus, setOtpStatus] = useState<string | null>(null);
+  const [otpSentForEmail, setOtpSentForEmail] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<RegistrationReceipt | null>(null);
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setOtpCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [otpCooldown]);
 
   useEffect(() => {
     if (!event) return;
@@ -73,6 +89,10 @@ export function EventRegistrationPage() {
       setTeamMembers([]);
     }
     setTeamName('');
+    setVerificationCode('');
+    setOtpStatus(null);
+    setOtpSentForEmail(null);
+    setOtpCooldown(0);
     setError(null);
     setReceipt(null);
   }, [slug, event?.participationType, event?.minTeamSize]);
@@ -116,6 +136,56 @@ export function EventRegistrationPage() {
     }
   };
 
+  const handleSendOtp = async () => {
+    setError(null);
+    setOtpStatus(null);
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@bhu\.ac\.in$/i.test(normalizedEmail)) {
+      setError('Please enter your official @bhu.ac.in email address before requesting a code.');
+      return;
+    }
+    if (!turnstileToken) {
+      setError('Please complete the verification check below before requesting your email code.');
+      return;
+    }
+
+    setOtpSending(true);
+    try {
+      const res = await fetch('/api/registrations/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventSlug: event.slug,
+          email: normalizedEmail,
+          turnstileToken,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        message?: string;
+        cooldownSeconds?: number;
+        error?: string;
+      };
+      setTurnstileToken('');
+      setTurnstileResetSignal((k) => k + 1);
+      if (!res.ok) {
+        setError(data.error || 'Could not send verification code. Please try again.');
+        return;
+      }
+      setOtpSentForEmail(normalizedEmail);
+      setOtpCooldown(data.cooldownSeconds ?? 45);
+      setOtpStatus(
+        data.message || `6-digit verification code sent to ${normalizedEmail} (expires in 10 minutes).`
+      );
+    } catch {
+      setTurnstileToken('');
+      setTurnstileResetSignal((k) => k + 1);
+      setError('Network error while sending verification code.');
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -123,6 +193,14 @@ export function EventRegistrationPage() {
     const normalizedEmail = email.trim().toLowerCase();
     if (!/^[^\s@]+@bhu\.ac\.in$/i.test(normalizedEmail)) {
       setError('Please enter an official @bhu.ac.in email address.');
+      return;
+    }
+    if (!/^[0-9]{6}$/.test(verificationCode.trim())) {
+      setError('Please enter the 6-digit verification code sent to your @bhu.ac.in email.');
+      return;
+    }
+    if (!turnstileToken) {
+      setError('Please complete the human verification check before submitting.');
       return;
     }
 
@@ -139,7 +217,7 @@ export function EventRegistrationPage() {
         body: JSON.stringify({
           eventSlug: event.slug,
           fullName,
-          email,
+          email: normalizedEmail,
           phone,
           enrollmentNo,
           department,
@@ -147,15 +225,21 @@ export function EventRegistrationPage() {
           participationMode: event.participationType,
           teamName: isGroup ? teamName : '',
           teamMembers: isGroup ? teamMembers.map((m) => m.trim()).filter(Boolean) : [],
+          verificationCode: verificationCode.trim(),
+          turnstileToken,
         }),
       });
       const data = (await res.json()) as { registration?: RegistrationReceipt; error?: string };
+      setTurnstileToken('');
+      setTurnstileResetSignal((k) => k + 1);
       if (!res.ok || !data.registration) {
         setError(data.error || 'Could not complete registration. Please check your details.');
         return;
       }
       setReceipt(data.registration);
     } catch {
+      setTurnstileToken('');
+      setTurnstileResetSignal((k) => k + 1);
       setError('Network error while saving registration. Please try again.');
     } finally {
       setSubmitting(false);
@@ -414,7 +498,14 @@ export function EventRegistrationPage() {
                     pattern="[^@\s]+@bhu\.ac\.in"
                     title="Please enter your official @bhu.ac.in email address"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setEmail(next);
+                      if (otpSentForEmail && next.trim().toLowerCase() !== otpSentForEmail) {
+                        setOtpSentForEmail(null);
+                        setOtpStatus(null);
+                      }
+                    }}
                     placeholder="student@bhu.ac.in"
                     className={inputClass}
                   />
@@ -561,6 +652,66 @@ export function EventRegistrationPage() {
                   </div>
                 </div>
               )}
+
+              <div className="p-4 sm:p-5 rounded-xl bg-black/30 border border-white/10 space-y-4">
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold text-white">
+                    Step 2 · Human Check & @bhu.ac.in Email Verification *
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Complete the security check, request a 6-digit one-time code to your @bhu.ac.in inbox, then enter it before final submission.
+                  </p>
+                </div>
+
+                <TurnstileWidget
+                  onTokenChange={setTurnstileToken}
+                  resetSignal={turnstileResetSignal}
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <div className="sm:col-span-5">
+                    <button
+                      type="button"
+                      onClick={handleSendOtp}
+                      disabled={otpSending || otpCooldown > 0 || !turnstileToken}
+                      className="w-full px-4 py-2.5 text-xs sm:text-sm font-semibold text-amber-200 bg-amber-400/15 border border-amber-400/35 rounded-xl hover:bg-amber-400/25 disabled:opacity-50 transition-colors"
+                    >
+                      {otpSending
+                        ? 'Sending Code...'
+                        : otpCooldown > 0
+                        ? `Resend Code (${otpCooldown}s)`
+                        : otpSentForEmail
+                        ? 'Resend 6-Digit Code'
+                        : 'Send Verification Code'}
+                    </button>
+                  </div>
+
+                  <div className="sm:col-span-7 space-y-1.5">
+                    <label htmlFor="reg-otp" className="block text-xs font-semibold text-slate-300">
+                      6-Digit Email Verification Code *
+                    </label>
+                    <input
+                      id="reg-otp"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      required
+                      maxLength={6}
+                      pattern="[0-9]{6}"
+                      value={verificationCode}
+                      onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="Enter 6-digit code"
+                      className={`${inputClass} font-mono tracking-[0.25em]`}
+                    />
+                  </div>
+                </div>
+
+                {otpStatus && (
+                  <p className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-400/30 rounded-lg px-3 py-2">
+                    {otpStatus} Notice: the security check above resets automatically after sending so you can confirm once more before submitting.
+                  </p>
+                )}
+              </div>
 
               <label className="flex items-start gap-3 text-xs text-slate-300 cursor-pointer">
                 <input

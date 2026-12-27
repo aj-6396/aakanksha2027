@@ -138,15 +138,17 @@ export function HomePage() {
                   Explore {events.length} Events
                   <ArrowRight className="w-4 h-4" />
                 </Link>
-                <a
-                  href={settings.brochureUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-5 py-3.5 text-sm font-semibold text-white bg-white/10 border border-white/15 rounded-xl hover:bg-white/15 transition-colors whitespace-nowrap"
-                >
-                  <FileText className="w-4 h-4 text-amber-300" />
-                  Official Brochure (PDF)
-                </a>
+                {settings.brochureUrl && (
+                  <a
+                    href={settings.brochureUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-5 py-3.5 text-sm font-semibold text-white bg-white/10 border border-white/15 rounded-xl hover:bg-white/15 transition-colors whitespace-nowrap"
+                  >
+                    <FileText className="w-4 h-4 text-amber-300" />
+                    Official Brochure (PDF)
+                  </a>
+                )}
               </div>
 
               <div className="pt-4 border-t border-white/10 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-400">

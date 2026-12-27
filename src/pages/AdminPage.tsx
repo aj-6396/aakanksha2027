@@ -6,6 +6,7 @@ import {
   Crown,
   Globe,
   Inbox,
+  KeyRound,
   LogOut,
   RefreshCw,
   ShieldCheck,
@@ -15,7 +16,12 @@ import {
 import { FestivalAnnouncement, SponsorRecord, TeamMemberRecord } from '../data/events';
 import { EventWithCount } from '../hooks/useEvents';
 import { DEFAULT_SITE_SETTINGS, SiteSettings } from '../hooks/useSiteSettings';
-import { AdminAuthGate, AdminStatus, PortalRole } from '../components/admin/AdminAuthGate';
+import {
+  AdminAuthGate,
+  AdminStatus,
+  OrganizerProfile,
+  PortalRole,
+} from '../components/admin/AdminAuthGate';
 import { AdminOverviewData, AdminOverviewTab } from '../components/admin/AdminOverviewTab';
 import {
   AdminRegistrationsTab,
@@ -29,6 +35,7 @@ import {
   ContactMessageRecord,
 } from '../components/admin/AdminCmsTabs';
 import {
+  AccountPasswordPanel,
   SuperadminSecurityTab,
   SuperadminSiteTab,
   SuperadminSystemData,
@@ -42,10 +49,12 @@ type AdminTab =
   | 'announcements'
   | 'cms'
   | 'inbox'
-  | 'security';
+  | 'security'
+  | 'account';
 
 export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole }) {
   const [token, setToken] = useState<string | null>(null);
+  const [organizerUser, setOrganizerUser] = useState<OrganizerProfile | null>(null);
   const [role, setRole] = useState<PortalRole>(initialRole);
   const [status, setStatus] = useState<AdminStatus | null>(null);
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
@@ -69,7 +78,7 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
         setStatus((await res.json()) as AdminStatus);
       }
     } catch {
-      setStatus({ configured: true, mode: 'env' });
+      setStatus({ configured: false });
     }
   }, []);
 
@@ -79,7 +88,8 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
 
   const handleAuthExpired = useCallback(() => {
     setToken(null);
-    setDataError('Session expired. Please sign in again.');
+    setOrganizerUser(null);
+    setDataError('Session expired or invalidated. Please sign in again.');
   }, []);
 
   const loadAllAdminData = useCallback(async () => {
@@ -156,15 +166,15 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
     }
   }, [token, loadAllAdminData]);
 
-  if (!token) {
+  if (!token || !organizerUser) {
     return (
       <AdminAuthGate
         status={status}
-        initialRole={initialRole}
-        onAuthenticated={(newToken, loggedInRole) => {
+        onAuthenticated={(newToken, loggedInUser) => {
           setDataError(null);
-          setRole(loggedInRole);
-          setActiveTab(loggedInRole === 'superadmin' ? 'site' : 'overview');
+          setOrganizerUser(loggedInUser);
+          setRole(loggedInUser.role);
+          setActiveTab(loggedInUser.role === 'superadmin' ? 'site' : 'overview');
           setToken(newToken);
         }}
       />
@@ -181,7 +191,8 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
     { id: 'announcements', label: 'Announcements', icon: Bell },
     { id: 'cms', label: 'Team & Sponsors', icon: UsersRound, superOnly: true },
     { id: 'inbox', label: `Inbox (${overview?.unreadContacts ?? 0})`, icon: Inbox },
-    { id: 'security', label: 'Security & System', icon: ShieldCheck, superOnly: true },
+    { id: 'security', label: 'Organizers & Audit', icon: ShieldCheck, superOnly: true },
+    { id: 'account', label: 'Account', icon: KeyRound },
   ];
 
   const visibleTabs = tabs.filter((t) => !t.superOnly || isSuperadmin);
@@ -202,15 +213,17 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
               {isSuperadmin && <Crown className="w-3 h-3" />}
               {isSuperadmin ? 'Superadmin Console' : 'Admin Panel'}
             </span>
-            <span className="text-xs text-slate-400">AAKANKSHA 2027 · I.Sc., BHU</span>
+            <span className="text-xs text-slate-400">
+              {organizerUser.fullName || organizerUser.email} ({organizerUser.email})
+            </span>
           </div>
           <h1 className="font-display text-3xl font-extrabold text-white mt-2">
             {isSuperadmin ? 'Master Festival Control Center' : 'Coordinator Operations Desk'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-400 mt-1">
             {isSuperadmin
-              ? 'Full authority: bulk open/close registrations, live frontend site settings, team & sponsors CMS, record deletion, and credential management.'
-              : 'Coordinator desk: open or close individual event forms, check-in participants, record judge scores, post notices, and answer inquiries.'}
+              ? 'Full authority: bulk open/close registrations, live frontend site settings, team & sponsors CMS, record deletion, organizer accounts, and audit logs.'
+              : 'Coordinator desk: open or close individual event forms, mark attendance, record judge scores, post notices, and answer inquiries.'}
           </p>
         </div>
 
@@ -229,7 +242,10 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
           </button>
           <button
             type="button"
-            onClick={() => setToken(null)}
+            onClick={() => {
+              setToken(null);
+              setOrganizerUser(null);
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-200 bg-white/5 border border-white/15 rounded-xl hover:bg-white/10"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -347,17 +363,28 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
       {activeTab === 'security' && isSuperadmin && (
         <SuperadminSecurityTab
           token={token}
+          currentUserId={organizerUser.userId}
           systemData={systemData}
-          authModes={{
-            adminMode: status?.admin?.mode,
-            superadminMode: status?.superadmin?.mode,
-          }}
           onRefresh={() => {
             loadStatus();
             loadAllAdminData();
           }}
           onAuthExpired={handleAuthExpired}
           onError={setDataError}
+        />
+      )}
+
+      {activeTab === 'account' && (
+        <AccountPasswordPanel
+          token={token}
+          userEmail={organizerUser.email}
+          onAuthExpired={handleAuthExpired}
+          onError={setDataError}
+          onSignedOut={() => {
+            setToken(null);
+            setOrganizerUser(null);
+            setDataError('Password changed. Active sessions were ended — please sign in with your new password.');
+          }}
         />
       )}
     </div>

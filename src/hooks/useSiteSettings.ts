@@ -20,9 +20,9 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   registrationBanner:
     'Event registration forms are currently closed and will open individually soon. Please review the official rules meanwhile.',
   showRegistrationBanner: true,
-  brochureUrl: '/assets/aistudio/AAKANSHA_2026-Brochure_dba811fe.pdf',
+  brochureUrl: '',
   contactEmail: 'isc.aakanksha@bhu.ac.in',
-  contactPhones: '+91 9807007464 / +91 9955882269',
+  contactPhones: '',
 };
 
 export function useSiteSettings() {

@@ -95,7 +95,9 @@ export function Footer() {
             </p>
             <div className="text-sm text-slate-400 space-y-1">
               <p>Email: {settings.contactEmail}</p>
-              <p className="tabular-nums">Helpline: {settings.contactPhones}</p>
+              {settings.contactPhones && (
+                <p className="tabular-nums">Helpline: {settings.contactPhones}</p>
+              )}
             </div>
           </div>
         </div>

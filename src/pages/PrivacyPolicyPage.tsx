@@ -29,13 +29,13 @@ export function PrivacyPolicyPage() {
               <strong className="text-white">Participant Registration Data:</strong> Full name, official <code className="text-amber-300">@bhu.ac.in</code> email address, mobile contact number, BHU Enrollment / Roll Number, department/institute affiliation, course & academic year, and for Group events, your team name and teammate full names.
             </li>
             <li>
-              <strong className="text-white">Event Participation Records:</strong> Unique registration codes (<code className="text-amber-300">AAK27-*</code>), venue check-in attendance status (<code className="text-amber-300">Pending / Present / Absent</code>), and internal round scores recorded by judges and coordinators.
+              <strong className="text-white">Event Participation Records:</strong> Unique registration confirmation codes (<code className="text-amber-300">AAK27-*</code>), venue attendance status (<code className="text-amber-300">Pending / Present / Absent</code>), and internal round scores entered by authorized organizers.
             </li>
             <li>
               <strong className="text-white">Contact Helpdesk Inquiries:</strong> Name, email address, subject, and message submitted through the <Link to="/contact" className="text-amber-300 underline">Contact Page</Link>.
             </li>
             <li>
-              <strong className="text-white">Technical & Consent Data:</strong> Your privacy/cookie preference state (<code className="text-amber-300">aakanksha_consent_v1</code>) and standard server request telemetry required to enforce rate limiting and protect against abuse.
+              <strong className="text-white">Verification & Security Telemetry:</strong> One-time 6-digit <code className="text-amber-300">@bhu.ac.in</code> verification code hashes (valid for 10 minutes), Cloudflare Turnstile anti-bot tokens, privacy/cookie preference state (<code className="text-amber-300">aakanksha_consent_v1</code>), and IP/email rate-limit counters.
             </li>
           </ul>
         </section>
@@ -56,8 +56,9 @@ export function PrivacyPolicyPage() {
             Registration, schedule, announcement, and contact records are stored in a secured <strong>Supabase PostgreSQL</strong> database protected by Row Level Security (RLS) policies:
           </p>
           <ul className="list-disc list-inside space-y-1.5">
-            <li>Private tables (<code className="text-amber-300">registrations</code>, <code className="text-amber-300">contact_messages</code>, and <code className="text-amber-300">admin_config</code>) have public anonymous access strictly revoked.</li>
-            <li>Only authenticated Festival Admins and Superadmins can view participant rosters, mark attendance, record judge scores, or export event CSV sheets.</li>
+            <li>Private tables (<code className="text-amber-300">registrations</code>, <code className="text-amber-300">contact_messages</code>, <code className="text-amber-300">email_verifications</code>, <code className="text-amber-300">organizers</code>, <code className="text-amber-300">audit_logs</code>, and <code className="text-amber-300">rate_limits</code>) block public anonymous reads and writes.</li>
+            <li>Coordinator phone numbers in <code className="text-amber-300">team_members</code> remain hidden from public pages and APIs by default unless explicitly marked public (<code className="text-amber-300">show_phone</code>).</li>
+            <li>Only authenticated Festival Admins and Superadmins (signed in via individual Supabase Auth accounts) can view participant rosters, mark attendance, record scores, or export event CSV sheets. All organizer changes and exports are logged for Superadmin audit review.</li>
             <li>Public API endpoints do not expose personal student registration details, live participant lists, or internal judge scores without official organizer clearance.</li>
             <li>We do <strong>not</strong> sell, rent, or monetize student data to advertisers or external commercial data brokers.</li>
           </ul>
