@@ -805,8 +805,6 @@ export function createApiApp() {
     }
 
     const body = req.body as Record<string, unknown>;
-    const mimeType = cleanText(body.mimeType, 40).toLowerCase();
-    const fileSize = Number(body.fileSize);
     const turnstileToken = typeof body.turnstileToken === 'string' ? body.turnstileToken : '';
     const ip = extractClientIp(req);
 
@@ -816,36 +814,66 @@ export function createApiApp() {
     }
 
     const allowed = await enforceDbRateLimits(req, res, [
-      { key: `gallery:ip:${ip}`, max: 12, windowSeconds: 3600 },
-      { key: 'gallery:global', max: 120, windowSeconds: 900 },
+      { key: `gallery:ip:${ip}`, max: 30, windowSeconds: 3600 },
+      { key: 'gallery:global', max: 300, windowSeconds: 900 },
     ]);
     if (!allowed) return;
 
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
-      return res.status(400).json({ error: 'Only JPG, PNG, or WebP images are allowed.' });
+    const rawFiles = Array.isArray(body.files)
+      ? body.files
+      : [{ mimeType: body.mimeType, fileSize: body.fileSize }];
+
+    if (rawFiles.length === 0) {
+      return res.status(400).json({ error: 'Please select at least one image to upload.' });
     }
-    if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > 5_242_880) {
-      return res.status(400).json({ error: 'Compressed gallery image must be under 5 MB.' });
+
+    const requestedFiles: Array<{ mimeType: string; fileSize: number }> = [];
+    for (const item of rawFiles) {
+      const entry = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+      const mimeType = cleanText(entry.mimeType, 40).toLowerCase();
+      const fileSize = Number(entry.fileSize);
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
+        return res.status(400).json({ error: 'Only JPG, PNG, or WebP images are allowed.' });
+      }
+      if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > 5_242_880) {
+        return res.status(400).json({ error: 'Compressed gallery image must be under 5 MB.' });
+      }
+      requestedFiles.push({ mimeType, fileSize });
     }
 
     const storageBucket = supabaseAdmin.storage?.from('face-of-the-fest');
-    if (storageBucket?.createSignedUploadUrl) {
-      const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
-      const storagePath = `gallery-temp/GAL-${Date.now()}-${randomCodeSuffix()}.${ext}`;
-      const { data: signed, error: signErr } = await storageBucket.createSignedUploadUrl(storagePath);
-      if (!signErr && signed?.token) {
-        return res.json({
-          directUploadAvailable: true,
-          storagePath,
-          signedToken: signed.token,
-          proofToken: signGalleryUploadProof({ storagePath, ip }),
-        });
+    const uploads: Array<{
+      directUploadAvailable: boolean;
+      storagePath?: string;
+      signedToken?: string;
+      proofToken: string;
+    }> = [];
+
+    for (let idx = 0; idx < requestedFiles.length; idx++) {
+      const { mimeType } = requestedFiles[idx];
+      if (storageBucket?.createSignedUploadUrl) {
+        const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+        const storagePath = `gallery-temp/GAL-${Date.now()}-${idx}-${randomCodeSuffix()}.${ext}`;
+        const { data: signed, error: signErr } = await storageBucket.createSignedUploadUrl(storagePath);
+        if (!signErr && signed?.token) {
+          uploads.push({
+            directUploadAvailable: true,
+            storagePath,
+            signedToken: signed.token,
+            proofToken: signGalleryUploadProof({ storagePath, ip }),
+          });
+          continue;
+        }
       }
+      uploads.push({
+        directUploadAvailable: false,
+        proofToken: signGalleryUploadProof({ storagePath: '', ip }),
+      });
     }
 
     return res.json({
-      directUploadAvailable: false,
-      proofToken: signGalleryUploadProof({ storagePath: '', ip }),
+      ...uploads[0],
+      uploads,
     });
   });
 
@@ -860,12 +888,16 @@ export function createApiApp() {
     }
 
     const body = req.body as Record<string, unknown>;
-    const uploaderName = cleanText(body.uploaderName, 60) || 'Festival Visitor';
+    const uploaderName = cleanText(body.uploaderName, 60);
     const caption = cleanText(body.caption, 200);
     const incomingPath = cleanText(body.photoStoragePath, 240);
     const incomingProof = typeof body.photoProofToken === 'string' ? body.photoProofToken : '';
     const turnstileToken = typeof body.turnstileToken === 'string' ? body.turnstileToken : '';
     const ip = extractClientIp(req);
+
+    if (uploaderName.length < 2) {
+      return res.status(400).json({ error: 'Your name is required (at least 2 characters).' });
+    }
 
     if (incomingProof) {
       const proof = verifyGalleryUploadProof(incomingProof);
@@ -874,14 +906,19 @@ export function createApiApp() {
           error: 'Upload verification expired or invalid. Please complete the human check again.',
         });
       }
+      const saveAllowed = await enforceDbRateLimits(req, res, [
+        { key: `gallery:save:ip:${ip}`, max: 200, windowSeconds: 3600 },
+        { key: 'gallery:save:global', max: 2000, windowSeconds: 900 },
+      ]);
+      if (!saveAllowed) return;
     } else {
       const human = await verifyTurnstileToken(turnstileToken, ip);
       if (!human.success) {
         return res.status(400).json({ error: human.error || 'Human verification failed.' });
       }
       const allowed = await enforceDbRateLimits(req, res, [
-        { key: `gallery:ip:${ip}`, max: 12, windowSeconds: 3600 },
-        { key: 'gallery:global', max: 120, windowSeconds: 900 },
+        { key: `gallery:ip:${ip}`, max: 30, windowSeconds: 3600 },
+        { key: 'gallery:global', max: 300, windowSeconds: 900 },
       ]);
       if (!allowed) return;
     }

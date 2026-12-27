@@ -1683,41 +1683,65 @@ describe('Phase 1 Security & Access Controls', () => {
       });
       expect(uncompressedRejectRes.status).toBe(400);
 
-      // 4. Signed upload-init -> Storage hop -> Drive upload into Gallery folder -> temp Storage cleaned up
-      const initRes = await sendAppRequest(app, 'POST', '/api/gallery/upload-init', {
+      // 4. Batch signed upload-init -> rejects missing uploaderName -> uploads multiple photos to Drive -> cleans temp Storage
+      const batchInitRes = await sendAppRequest(app, 'POST', '/api/gallery/upload-init', {
         headers: { 'x-forwarded-for': '198.51.100.43' },
         body: {
-          mimeType: 'image/png',
-          fileSize: tinyPng.length,
           turnstileToken: 'ok-token',
+          files: [
+            { mimeType: 'image/png', fileSize: tinyPng.length },
+            { mimeType: 'image/png', fileSize: tinyPng.length },
+          ],
         },
       });
-      expect(initRes.status).toBe(200);
-      expect(initRes.body.directUploadAvailable).toBe(true);
-      expect(String(initRes.body.storagePath)).toMatch(/^gallery-temp\/GAL-/);
-      mockState.storageObjects.set(`face-of-the-fest/${initRes.body.storagePath}`, tinyPng);
+      expect(batchInitRes.status).toBe(200);
+      expect(batchInitRes.body.directUploadAvailable).toBe(true);
+      expect(Array.isArray(batchInitRes.body.uploads)).toBe(true);
+      expect(batchInitRes.body.uploads).toHaveLength(2);
+      const [ticket1, ticket2] = batchInitRes.body.uploads as Array<{
+        storagePath: string;
+        proofToken: string;
+      }>;
+      expect(String(ticket1.storagePath)).toMatch(/^gallery-temp\/GAL-/);
+      expect(String(ticket2.storagePath)).toMatch(/^gallery-temp\/GAL-/);
+      mockState.storageObjects.set(`face-of-the-fest/${ticket1.storagePath}`, tinyPng);
+      mockState.storageObjects.set(`face-of-the-fest/${ticket2.storagePath}`, tinyPng);
 
-      const uploadRes = await sendAppRequest(app, 'POST', '/api/gallery/upload', {
+      const missingNameRes = await sendAppRequest(app, 'POST', '/api/gallery/upload', {
         headers: { 'x-forwarded-for': '198.51.100.43' },
         body: {
-          uploaderName: 'Priya Singh',
+          uploaderName: '',
           caption: 'Surya Stage Finale',
-          photoStoragePath: initRes.body.storagePath,
-          photoProofToken: initRes.body.proofToken,
+          photoStoragePath: ticket1.storagePath,
+          photoProofToken: ticket1.proofToken,
         },
       });
-      expect(uploadRes.status).toBe(201);
-      expect(uploadRes.body.ok).toBe(true);
-      expect(uploadRes.body.fileName).toMatch(/^Gallery_\d{8}_Priya_Singh_[A-Z0-9]+\.png$/);
-      expect(driveUploads).toHaveLength(1);
+      expect(missingNameRes.status).toBe(400);
+
+      for (const ticket of [ticket1, ticket2]) {
+        const uploadRes = await sendAppRequest(app, 'POST', '/api/gallery/upload', {
+          headers: { 'x-forwarded-for': '198.51.100.43' },
+          body: {
+            uploaderName: 'Priya Singh',
+            caption: 'Surya Stage Finale',
+            photoStoragePath: ticket.storagePath,
+            photoProofToken: ticket.proofToken,
+          },
+        });
+        expect(uploadRes.status).toBe(201);
+        expect(uploadRes.body.ok).toBe(true);
+        expect(uploadRes.body.fileName).toMatch(/^Gallery_\d{8}_Priya_Singh_[A-Z0-9]+\.png$/);
+      }
+
+      expect(driveUploads).toHaveLength(2);
       expect(driveUploads[0].folderId).toBe('1u4W1OAS2E_X3N-pJqOSIUOhom1lQKe14');
       expect(driveUploads[0].description).toContain('Priya Singh');
       expect(driveUploads[0].description).toContain('Surya Stage Finale');
-      // Temp Supabase Storage object is immediately removed after Drive confirmation
+      // Temp Supabase Storage objects are immediately removed after Drive confirmation
       expect(mockState.storageObjects.size).toBe(0);
 
-      // 5. Rate limit caps uploads at 12 per hour per IP (12th overall succeeds, 13th returns 429)
-      for (let i = 0; i < 11; i++) {
+      // 5. Rate limit caps upload-init sessions at 30 per hour per IP (30th succeeds, 31st returns 429)
+      for (let i = 0; i < 29; i++) {
         const okLoop = await sendAppRequest(app, 'POST', '/api/gallery/upload-init', {
           headers: { 'x-forwarded-for': '198.51.100.43' },
           body: {
