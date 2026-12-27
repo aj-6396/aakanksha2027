@@ -474,6 +474,9 @@ export function AdminRegistrationsTab({
                               Team {row.teamName}: {[row.fullName, ...row.teamMembers].join(', ')}
                             </p>
                           )}
+                          {row.accompaniment && (
+                            <p className="text-slate-300">Accomp: {row.accompaniment}</p>
+                          )}
                         </div>
 
                         <div className="grid grid-cols-2 gap-2 pt-1">

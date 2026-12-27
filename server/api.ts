@@ -201,7 +201,7 @@ export function createApiApp() {
     const courseYear = cleanText(body.courseYear, 50);
     const teamName = cleanText(body.teamName, 80);
     const entryDetails = cleanText(body.entryDetails, 300);
-    const accompaniment = cleanText(body.accompaniment, 200);
+    const fallbackAccompaniment = cleanText(body.accompaniment, 200);
     const turnstileToken = typeof body.turnstileToken === 'string' ? body.turnstileToken : '';
     const ip = extractClientIp(req);
 
@@ -286,6 +286,57 @@ export function createApiApp() {
           error: `${event.title} allows a maximum of ${event.maxTeamSize} participants per team.`,
         });
       }
+    }
+
+    let accompaniment = fallbackAccompaniment;
+    if (body.accompanists !== undefined) {
+      if (!Array.isArray(body.accompanists)) {
+        return res.status(400).json({ error: 'Accompanists must be submitted as a list.' });
+      }
+      const parsedAccompanists: { name: string; enrollmentNo: string; role: string }[] = [];
+      for (const rawItem of body.accompanists.slice(0, 20)) {
+        const item =
+          typeof rawItem === 'string'
+            ? { name: rawItem, enrollmentNo: '', role: '' }
+            : (rawItem as Record<string, unknown> | null);
+        if (!item) continue;
+        const aName = cleanText(item.name, 80);
+        const aRoll = cleanText(item.enrollmentNo, 40).toUpperCase();
+        const aRole = cleanText(item.role, 60);
+        if (!aName && !aRoll && !aRole) continue;
+        if (aName.length < 2) {
+          return res.status(400).json({
+            error: 'Each accompanist must include a full name (at least 2 characters).',
+          });
+        }
+        if (aRoll && !/^[A-Z0-9\-/]{3,40}$/.test(aRoll)) {
+          return res.status(400).json({
+            error: `Please enter a valid BHU Enrollment / Roll Number for accompanist "${aName}".`,
+          });
+        }
+        parsedAccompanists.push({ name: aName, enrollmentNo: aRoll, role: aRole });
+      }
+
+      if (parsedAccompanists.length > 0 && event.maxAccompanists <= 0) {
+        return res.status(400).json({ error: `${event.title} does not allow accompanists.` });
+      }
+      if (parsedAccompanists.length > event.maxAccompanists) {
+        return res.status(400).json({
+          error: `${event.title} allows a maximum of ${event.maxAccompanists} accompanist${
+            event.maxAccompanists === 1 ? '' : 's'
+          }.`,
+        });
+      }
+
+      accompaniment = parsedAccompanists
+        .map((a) => {
+          const details = [a.enrollmentNo, a.role].filter(Boolean).join(' · ');
+          return details ? `${a.name} (${details})` : a.name;
+        })
+        .join('; ')
+        .slice(0, 1000);
+    } else if (accompaniment && event.maxAccompanists <= 0) {
+      return res.status(400).json({ error: `${event.title} does not allow accompanists.` });
     }
 
     const { data: existing } = await supabaseAdmin

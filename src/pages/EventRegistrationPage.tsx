@@ -62,6 +62,9 @@ export function EventRegistrationPage() {
   const [courseYear, setCourseYear] = useState(COURSE_YEARS[0]);
   const [teamName, setTeamName] = useState('');
   const [teamMembers, setTeamMembers] = useState<string[]>([]);
+  const [accompanists, setAccompanists] = useState<
+    { name: string; enrollmentNo: string; role: string }[]
+  >([]);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
   const [agreed, setAgreed] = useState(false);
@@ -81,6 +84,7 @@ export function EventRegistrationPage() {
       setTeamMembers([]);
     }
     setTeamName('');
+    setAccompanists([]);
     setError(null);
     setReceipt(null);
   }, [slug, event?.participationType, event?.minTeamSize]);
@@ -107,6 +111,7 @@ export function EventRegistrationPage() {
   const isGroup = event.participationType === 'Group';
   const maxAdditionalMembers = Math.max(0, event.maxTeamSize - 1);
   const minAdditionalMembers = Math.max(0, event.minTeamSize - 1);
+  const maxAccompanists = Math.max(0, event.maxAccompanists || 0);
 
   const addTeammate = () => {
     if (teamMembers.length < maxAdditionalMembers) {
@@ -122,6 +127,24 @@ export function EventRegistrationPage() {
     if (teamMembers.length > minAdditionalMembers) {
       setTeamMembers((prev) => prev.filter((_, i) => i !== idx));
     }
+  };
+
+  const addAccompanist = () => {
+    if (accompanists.length < maxAccompanists) {
+      setAccompanists((prev) => [...prev, { name: '', enrollmentNo: '', role: '' }]);
+    }
+  };
+
+  const updateAccompanist = (
+    idx: number,
+    field: 'name' | 'enrollmentNo' | 'role',
+    val: string
+  ) => {
+    setAccompanists((prev) => prev.map((item, i) => (i === idx ? { ...item, [field]: val } : item)));
+  };
+
+  const removeAccompanist = (idx: number) => {
+    setAccompanists((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -159,6 +182,16 @@ export function EventRegistrationPage() {
           participationMode: event.participationType,
           teamName: isGroup ? teamName : '',
           teamMembers: isGroup ? teamMembers.map((m) => m.trim()).filter(Boolean) : [],
+          accompanists:
+            maxAccompanists > 0
+              ? accompanists
+                  .map((a) => ({
+                    name: a.name.trim(),
+                    enrollmentNo: a.enrollmentNo.trim().toUpperCase(),
+                    role: a.role.trim(),
+                  }))
+                  .filter((a) => a.name || a.enrollmentNo || a.role)
+              : [],
           turnstileToken,
         }),
       });
@@ -352,6 +385,12 @@ export function EventRegistrationPage() {
                     <p className="text-slate-200 mt-0.5">
                       {[receipt.fullName, ...receipt.teamMembers].join(', ')}
                     </p>
+                  </div>
+                )}
+                {receipt.accompaniment && (
+                  <div className="sm:col-span-2 pt-2 border-t border-white/10">
+                    <p className="text-xs text-slate-400">Accompanists</p>
+                    <p className="text-slate-200 mt-0.5">{receipt.accompaniment}</p>
                   </div>
                 )}
               </div>
@@ -587,6 +626,84 @@ export function EventRegistrationPage() {
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {maxAccompanists > 0 && (
+                <div className="p-4 rounded-xl bg-black/30 border border-white/10 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold text-white">
+                        Accompanists (Optional · Up to {maxAccompanists})
+                      </p>
+                      <p className="text-xs text-slate-400">
+                        {event.slug === 'mehndi'
+                          ? 'Add your partner/subject on whose hand Mehndi will be applied (must carry valid BHU ID).'
+                          : 'Add student accompanists (instrumentalist, sound/mic cue, props/makeup helper). Each accompanist must carry a valid BHU Student ID / passbook.'}
+                      </p>
+                    </div>
+                    {accompanists.length < maxAccompanists && (
+                      <button
+                        type="button"
+                        onClick={addAccompanist}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-amber-300 bg-amber-400/10 border border-amber-400/30 rounded-lg hover:bg-amber-400/20 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Add Accompanist
+                      </button>
+                    )}
+                  </div>
+
+                  {accompanists.length > 0 && (
+                    <div className="space-y-3">
+                      {accompanists.map((acc, idx) => (
+                        <div
+                          key={idx}
+                          className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-2.5 sm:p-0 rounded-xl border border-white/10 sm:border-0 bg-black/25 sm:bg-transparent"
+                        >
+                          <input
+                            type="text"
+                            required
+                            minLength={2}
+                            maxLength={80}
+                            value={acc.name}
+                            onChange={(e) => updateAccompanist(idx, 'name', e.target.value)}
+                            placeholder={`Accompanist ${idx + 1} Full Name *`}
+                            aria-label={`Accompanist ${idx + 1} Full Name`}
+                            className={`sm:col-span-5 ${inputClass}`}
+                          />
+                          <input
+                            type="text"
+                            maxLength={40}
+                            value={acc.enrollmentNo}
+                            onChange={(e) => updateAccompanist(idx, 'enrollmentNo', e.target.value)}
+                            placeholder="BHU Roll No. (optional)"
+                            aria-label={`Accompanist ${idx + 1} BHU Roll Number`}
+                            className={`sm:col-span-4 font-mono uppercase ${inputClass}`}
+                          />
+                          <div className="sm:col-span-3 flex items-center gap-2">
+                            <input
+                              type="text"
+                              maxLength={60}
+                              value={acc.role}
+                              onChange={(e) => updateAccompanist(idx, 'role', e.target.value)}
+                              placeholder={event.slug === 'mehndi' ? 'Subject / Model' : 'Instrument / Role'}
+                              aria-label={`Accompanist ${idx + 1} Role`}
+                              className={`flex-1 min-w-0 ${inputClass}`}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => removeAccompanist(idx)}
+                              aria-label={`Remove accompanist ${idx + 1}`}
+                              className="p-2.5 text-slate-400 hover:text-rose-400 rounded-xl border border-white/15 bg-black/40 shrink-0"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 

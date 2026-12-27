@@ -1106,4 +1106,128 @@ describe('Phase 1 Security & Access Controls', () => {
     ]);
     expect(mockState.audit_logs.some((log) => log.action === 'team.reorder')).toBe(true);
   });
+
+  it('validates and stores accompanists for both Solo and Group events while enforcing maxAccompanists', async () => {
+    const app = createApiApp();
+    mockState.events.push(
+      {
+        slug: 'group-vocal-indian',
+        code: 'MUS07',
+        serial_no: 7,
+        title: 'Group Vocal Music: Indian',
+        category: 'Music',
+        category_slug: 'music',
+        participation_type: 'Group',
+        min_team_size: 2,
+        max_team_size: 6,
+        max_accompanists: 2,
+        allotted_minutes: 10,
+        schedule_date: 'To Be Announced',
+        schedule_time: '',
+        phase: 'Phase 2 (Stage & Auditions)',
+        venue: 'Swatantrata Bhawan',
+        image: '/img/events/groupsong.jpg',
+        short_description: 'Indian group singing.',
+        extra_field_label: '',
+        extra_field_options: [],
+        accompaniment_label: '',
+        accompaniment_options: [],
+        rules: [],
+        registration_open: true,
+      },
+      {
+        slug: 'essay-hindi',
+        code: 'LIT01',
+        serial_no: 20,
+        title: 'Essay Writing: Hindi',
+        category: 'Literary',
+        category_slug: 'literary',
+        participation_type: 'Solo',
+        min_team_size: 1,
+        max_team_size: 1,
+        max_accompanists: 0,
+        allotted_minutes: 60,
+        schedule_date: 'To Be Announced',
+        schedule_time: '',
+        phase: 'Phase 1',
+        venue: 'LT',
+        image: '/img/events/essay.png',
+        short_description: 'Essay.',
+        extra_field_label: '',
+        extra_field_options: [],
+        accompaniment_label: '',
+        accompaniment_options: [],
+        rules: [],
+        registration_open: true,
+      }
+    );
+
+    const basePayload = {
+      fullName: 'Aarav Sharma',
+      phone: '9876543211',
+      enrollmentNo: '2425ISC010',
+      department: 'Department of Physics',
+      courseYear: 'B.Sc. Year 2',
+      turnstileToken: 'ok-token',
+    };
+
+    // Solo event allows up to max_accompanists (2 in fixture) and rejects 3
+    const tooManySolo = await sendAppRequest(app, 'POST', '/api/registrations', {
+      body: {
+        ...basePayload,
+        eventSlug: 'classical-vocal-solo',
+        email: 'aarav1@bhu.ac.in',
+        accompanists: [
+          { name: 'Rohan', enrollmentNo: '2425ISC021', role: 'Tabla' },
+          { name: 'Mohit', enrollmentNo: '2425ISC022', role: 'Harmonium' },
+          { name: 'Karan', enrollmentNo: '2425ISC023', role: 'Tanpura' },
+        ],
+      },
+    });
+    expect(tooManySolo.status).toBe(400);
+
+    // Event with max_accompanists = 0 rejects accompanists
+    const disallowed = await sendAppRequest(app, 'POST', '/api/registrations', {
+      body: {
+        ...basePayload,
+        eventSlug: 'essay-hindi',
+        email: 'aarav2@bhu.ac.in',
+        accompanists: [{ name: 'Helper Name', enrollmentNo: '', role: 'Helper' }],
+      },
+    });
+    expect(disallowed.status).toBe(400);
+
+    // Valid Solo registration with 2 accompanists saves formatted accompaniment string
+    const soloOk = await sendAppRequest(app, 'POST', '/api/registrations', {
+      body: {
+        ...basePayload,
+        eventSlug: 'classical-vocal-solo',
+        email: 'aarav3@bhu.ac.in',
+        accompanists: [
+          { name: 'Rohan Verma', enrollmentNo: '2425isc021', role: 'Tabla' },
+          { name: 'Priya Singh', enrollmentNo: '', role: 'Harmonium' },
+        ],
+      },
+    });
+    expect(soloOk.status).toBe(201);
+    expect(soloOk.body.registration.accompaniment).toBe(
+      'Rohan Verma (2425ISC021 · Tabla); Priya Singh (Harmonium)'
+    );
+
+    // Valid Group registration with both teammates AND accompanists
+    const groupOk = await sendAppRequest(app, 'POST', '/api/registrations', {
+      body: {
+        ...basePayload,
+        eventSlug: 'group-vocal-indian',
+        email: 'aarav4@bhu.ac.in',
+        participationMode: 'Group',
+        teamName: 'Kashi Swara',
+        teamMembers: ['Neha Gupta', 'Saurabh Tiwari'],
+        accompanists: [{ name: 'Vikram Patel', enrollmentNo: '2425ISC088', role: 'Flute' }],
+      },
+    });
+    expect(groupOk.status).toBe(201);
+    expect(groupOk.body.registration.teamMembers).toEqual(['Neha Gupta', 'Saurabh Tiwari']);
+    expect(groupOk.body.registration.accompaniment).toBe('Vikram Patel (2425ISC088 · Flute)');
+  });
 });
