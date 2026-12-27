@@ -1,10 +1,13 @@
+import crypto from 'crypto';
 import express, { Request, Response } from 'express';
 import dotenv from 'dotenv';
 import {
   AnnouncementRow,
+  AuditLogRow,
   CATEGORY_SLUG_MAP,
   DEFAULT_SITE_SETTINGS_ROW,
   EventRow,
+  OrganizerRow,
   RegistrationRow,
   SiteSettingsRow,
   SponsorRow,
@@ -14,6 +17,7 @@ import {
   queryRegistrations,
   serializeAnnouncement,
   serializeEvent,
+  serializeOrganizer,
   serializeRegistration,
   serializeSiteSettings,
   serializeSponsor,
@@ -23,14 +27,21 @@ import {
 } from './supabase.ts';
 import {
   AuthRole,
-  hashPasscode,
-  rateLimit,
+  AuthenticatedOrganizer,
+  checkDbRateLimit,
+  extractClientIp,
+  generateOtpCode,
+  getSessionSecret,
+  hashOtpCode,
+  isProductionEnv,
   requireAdmin,
   requireSuperadmin,
-  signAdminToken,
+  signOrganizerToken,
   timingSafeCompareStrings,
-  verifyPasscodeHash,
 } from './auth.ts';
+import { getTurnstileConfigError, getTurnstileSiteKey, verifyTurnstileToken } from './turnstile.ts';
+import { getSmtpConfigError, sendVerificationOtpEmail } from './mailer.ts';
+import { writeAuditLog } from './audit.ts';
 import {
   BHU_EMAIL_RE,
   EMAIL_RE,
@@ -78,8 +89,52 @@ const EXPORT_COLUMN_MAP = new Map(EXPORT_COLUMNS.map((c) => [c.key, c]));
 function missingSecretResponse(res: Response) {
   return res.status(503).json({
     error:
-      'Supabase server secret key is not configured. Add SUPABASE_SECRET_KEY in .env to enable registrations and admin operations.',
+      'Supabase server secret key is not configured. Add SUPABASE_SECRET_KEY in .env to enable registrations and organizer operations.',
   });
+}
+
+function getRequiredAuthConfigErrors(): string[] {
+  const missing: string[] = [];
+  if (!process.env.SUPABASE_URL?.trim()) missing.push('SUPABASE_URL');
+  if (!process.env.SUPABASE_PUBLISHABLE_KEY?.trim() && !process.env.SUPABASE_ANON_KEY?.trim()) {
+    missing.push('SUPABASE_PUBLISHABLE_KEY');
+  }
+  if (!supabaseAdmin) missing.push('SUPABASE_SECRET_KEY');
+  if (!getSessionSecret()) missing.push('SESSION_SECRET');
+  if (getTurnstileConfigError()) {
+    missing.push('TURNSTILE_SECRET_KEY', 'VITE_TURNSTILE_SITE_KEY');
+  }
+  return missing;
+}
+
+async function enforceDbRateLimits(
+  req: Request,
+  res: Response,
+  rules: { key: string; max: number; windowSeconds: number }[]
+): Promise<boolean> {
+  if (!supabaseAdmin) {
+    missingSecretResponse(res);
+    return false;
+  }
+  for (const rule of rules) {
+    const check = await checkDbRateLimit(supabaseAdmin, rule.key, rule.max, rule.windowSeconds);
+    if (check.unavailable) {
+      res.status(503).json({ error: 'Rate-limit service unavailable. Please retry in a moment.' });
+      return false;
+    }
+    if (!check.allowed) {
+      res.status(429).json({
+        error: 'Too many attempts. Please wait a few minutes before trying again.',
+      });
+      return false;
+    }
+  }
+  void req;
+  return true;
+}
+
+function getActor(res: Response): AuthenticatedOrganizer {
+  return res.locals.organizer as AuthenticatedOrganizer;
 }
 
 export function createApiApp() {
@@ -108,6 +163,7 @@ export function createApiApp() {
         process.env.SUPABASE_PUBLISHABLE_KEY?.trim() ||
         process.env.SUPABASE_ANON_KEY?.trim() ||
         '',
+      turnstileSiteKey: getTurnstileSiteKey(),
     });
   });
 
@@ -130,11 +186,186 @@ export function createApiApp() {
     return res.json({ events });
   });
 
-  app.post('/api/registrations', rateLimit(25, 60_000), async (req: Request, res: Response) => {
+  app.post('/api/registrations/send-otp', async (req: Request, res: Response) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
+    if (!getSessionSecret()) {
+      return res.status(503).json({ error: 'SESSION_SECRET is missing on the server.' });
+    }
+    const turnstileErr = getTurnstileConfigError();
+    if (turnstileErr) return res.status(503).json({ error: turnstileErr });
+    const smtpErr = getSmtpConfigError();
+    if (smtpErr) return res.status(503).json({ error: smtpErr });
 
     const body = req.body as Record<string, unknown>;
     const eventSlug = cleanText(body.eventSlug, 64);
+    const email = cleanText(body.email, 120).toLowerCase();
+    const turnstileToken = typeof body.turnstileToken === 'string' ? body.turnstileToken : '';
+    const ip = extractClientIp(req);
+
+    if (!eventSlug || !BHU_EMAIL_RE.test(email)) {
+      return res.status(400).json({
+        error: 'Please enter a valid @bhu.ac.in email address and select an event.',
+      });
+    }
+
+    const human = await verifyTurnstileToken(turnstileToken, ip);
+    if (!human.success) {
+      return res.status(400).json({ error: human.error || 'Verification check failed.' });
+    }
+
+    const allowed = await enforceDbRateLimits(req, res, [
+      { key: `otp:target:${email}:${eventSlug}`, max: 5, windowSeconds: 900 },
+      { key: `otp:ip:${ip}`, max: 120, windowSeconds: 900 },
+    ]);
+    if (!allowed) return;
+
+    const { data: eventData, error: eventErr } = await supabaseAdmin
+      .from('events')
+      .select('slug, title, registration_open')
+      .eq('slug', eventSlug)
+      .maybeSingle();
+
+    if (eventErr) {
+      return res.status(500).json({ error: 'Unable to verify event details.' });
+    }
+    const eventRow = eventData as { slug: string; title: string; registration_open: boolean } | null;
+    if (!eventRow) {
+      return res.status(400).json({ error: 'Selected event was not found.' });
+    }
+    if (!eventRow.registration_open) {
+      return res
+        .status(403)
+        .json({ error: `Registrations for ${eventRow.title} are currently closed.` });
+    }
+
+    const { data: existingReg } = await supabaseAdmin
+      .from('registrations')
+      .select('registration_code')
+      .eq('event_slug', eventSlug)
+      .eq('email', email)
+      .maybeSingle();
+    if (existingReg) {
+      return res.status(409).json({
+        error: `This email is already registered for ${eventRow.title} (Ref: ${existingReg.registration_code}).`,
+      });
+    }
+
+    const { data: recentOtp } = await supabaseAdmin
+      .from('email_verifications')
+      .select('id, resend_count, last_sent_at, created_at')
+      .eq('email', email)
+      .eq('event_slug', eventSlug)
+      .is('consumed_at', null)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const prev = recentOtp as {
+      id: number;
+      resend_count: number;
+      last_sent_at: string;
+      created_at: string;
+    } | null;
+
+    let nextResendCount = 0;
+    if (prev) {
+      const elapsedMs = Date.now() - new Date(prev.last_sent_at).getTime();
+      if (elapsedMs < 45_000) {
+        const waitSec = Math.ceil((45_000 - elapsedMs) / 1000);
+        return res.status(429).json({
+          error: `Please wait ${waitSec} seconds before requesting another verification code.`,
+        });
+      }
+      const windowMs = Date.now() - new Date(prev.created_at).getTime();
+      if (windowMs < 15 * 60_000) {
+        if (prev.resend_count >= 4) {
+          return res.status(429).json({
+            error: 'Verification code resend limit reached. Please try again after 15 minutes.',
+          });
+        }
+        nextResendCount = prev.resend_count + 1;
+      }
+    }
+
+    const code = generateOtpCode();
+    const salt = crypto.randomBytes(16).toString('hex');
+    const codeHash = hashOtpCode(email, eventSlug, code, salt);
+    if (!codeHash) {
+      return res.status(503).json({ error: 'SESSION_SECRET is missing on the server.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+
+    const { data: insertedOtp, error: otpInsertErr } = await supabaseAdmin
+      .from('email_verifications')
+      .insert({
+        email,
+        event_slug: eventSlug,
+        code_hash: codeHash,
+        salt,
+        expires_at: expiresAt,
+        attempts: 0,
+        resend_count: nextResendCount,
+        last_sent_at: nowIso,
+      })
+      .select('id')
+      .single();
+
+    if (otpInsertErr || !insertedOtp) {
+      return res.status(500).json({ error: 'Unable to create verification challenge.' });
+    }
+
+    try {
+      await sendVerificationOtpEmail({ to: email, code, eventTitle: eventRow.title });
+    } catch {
+      await supabaseAdmin.from('email_verifications').delete().eq('id', (insertedOtp as { id: number }).id);
+      return res.status(502).json({
+        error: 'Could not send verification email right now. Please try again shortly.',
+      });
+    }
+
+    return res.json({
+      ok: true,
+      expiresInMinutes: 10,
+      cooldownSeconds: 45,
+      message: `A 6-digit verification code was sent to ${email}. It expires in 10 minutes.`,
+    });
+  });
+
+  app.post('/api/registrations', async (req: Request, res: Response) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+    if (!getSessionSecret()) {
+      return res.status(503).json({ error: 'SESSION_SECRET is missing on the server.' });
+    }
+    const turnstileErr = getTurnstileConfigError();
+    if (turnstileErr) return res.status(503).json({ error: turnstileErr });
+
+    const body = req.body as Record<string, unknown>;
+    const eventSlug = cleanText(body.eventSlug, 64);
+    const fullName = cleanText(body.fullName, 100);
+    const email = cleanText(body.email, 120).toLowerCase();
+    const rawPhone = cleanText(body.phone, 20);
+    const enrollmentNo = cleanText(body.enrollmentNo, 40).toUpperCase();
+    const department = cleanText(body.department, 80);
+    const courseYear = cleanText(body.courseYear, 50);
+    const teamName = cleanText(body.teamName, 80);
+    const entryDetails = cleanText(body.entryDetails, 300);
+    const accompaniment = cleanText(body.accompaniment, 200);
+    const verificationCode = cleanText(body.verificationCode, 12);
+    const turnstileToken = typeof body.turnstileToken === 'string' ? body.turnstileToken : '';
+    const ip = extractClientIp(req);
+
+    const human = await verifyTurnstileToken(turnstileToken, ip);
+    if (!human.success) {
+      return res.status(400).json({ error: human.error || 'Verification check failed.' });
+    }
+
+    const allowed = await enforceDbRateLimits(req, res, [
+      { key: `reg:target:${email || 'none'}:${eventSlug || 'none'}`, max: 8, windowSeconds: 900 },
+      { key: `reg:ip:${ip}`, max: 120, windowSeconds: 900 },
+    ]);
+    if (!allowed) return;
 
     const { data: eventData, error: eventErr } = await supabaseAdmin
       .from('events')
@@ -156,15 +387,6 @@ export function createApiApp() {
     }
 
     const event = serializeEvent(eventRow);
-    const fullName = cleanText(body.fullName, 100);
-    const email = cleanText(body.email, 120).toLowerCase();
-    const rawPhone = cleanText(body.phone, 20);
-    const enrollmentNo = cleanText(body.enrollmentNo, 40).toUpperCase();
-    const department = cleanText(body.department, 80);
-    const courseYear = cleanText(body.courseYear, 50);
-    const teamName = cleanText(body.teamName, 80);
-    const entryDetails = cleanText(body.entryDetails, 300);
-    const accompaniment = cleanText(body.accompaniment, 200);
 
     if (fullName.length < 2) {
       return res.status(400).json({ error: 'Please enter your full name (at least 2 characters).' });
@@ -172,6 +394,11 @@ export function createApiApp() {
     if (!BHU_EMAIL_RE.test(email)) {
       return res.status(400).json({
         error: 'Only official @bhu.ac.in email addresses are allowed for registration.',
+      });
+    }
+    if (!/^[0-9]{6}$/.test(verificationCode)) {
+      return res.status(400).json({
+        error: 'Please enter the 6-digit verification code sent to your @bhu.ac.in email.',
       });
     }
     const digitsOnly = rawPhone.replace(/\D/g, '');
@@ -227,6 +454,78 @@ export function createApiApp() {
     if (existing) {
       return res.status(409).json({
         error: `This email is already registered for ${event.title} (Ref: ${existing.registration_code}).`,
+      });
+    }
+
+    // Verify latest unconsumed OTP challenge for this (email, eventSlug)
+    const { data: otpData, error: otpFetchErr } = await supabaseAdmin
+      .from('email_verifications')
+      .select('*')
+      .eq('email', email)
+      .eq('event_slug', event.slug)
+      .is('consumed_at', null)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (otpFetchErr || !otpData) {
+      return res.status(400).json({
+        error: 'Please request a verification code for your @bhu.ac.in email before submitting.',
+      });
+    }
+
+    const otpRow = otpData as {
+      id: number;
+      code_hash: string;
+      salt: string;
+      expires_at: string;
+      attempts: number;
+    };
+
+    if (new Date(otpRow.expires_at).getTime() <= Date.now()) {
+      return res.status(400).json({
+        error: 'Verification code has expired. Please request a new code.',
+      });
+    }
+
+    if (otpRow.attempts >= 5) {
+      return res.status(429).json({
+        error: 'Too many invalid verification attempts. Please request a new verification code.',
+      });
+    }
+
+    const candidateHash = hashOtpCode(email, event.slug, verificationCode, otpRow.salt);
+    if (!candidateHash || !timingSafeCompareStrings(candidateHash, otpRow.code_hash)) {
+      const nextAttempts = otpRow.attempts + 1;
+      await supabaseAdmin
+        .from('email_verifications')
+        .update({ attempts: nextAttempts })
+        .eq('id', otpRow.id);
+      const remaining = Math.max(0, 5 - nextAttempts);
+      return res.status(400).json({
+        error:
+          remaining > 0
+            ? `Incorrect verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+            : 'Too many invalid verification attempts. Please request a new verification code.',
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const { data: consumedRow, error: consumeErr } = await supabaseAdmin
+      .from('email_verifications')
+      .update({
+        attempts: otpRow.attempts + 1,
+        verified_at: nowIso,
+        consumed_at: nowIso,
+      })
+      .eq('id', otpRow.id)
+      .is('consumed_at', null)
+      .select('id')
+      .maybeSingle();
+
+    if (consumeErr || !consumedRow) {
+      return res.status(409).json({
+        error: 'This verification code has already been used. Please request a new code.',
       });
     }
 
@@ -312,15 +611,15 @@ export function createApiApp() {
       return res.json({ leadership: [], advisors: [], web: [], students: [] });
     }
     const { data, error } = await supabasePublic
-      .from('team_members')
-      .select('*')
+      .from('team_members_public')
+      .select('id, group_type, name, role, dept, image, email, phone, instagram, linkedin, show_phone, sort_order')
       .order('sort_order', { ascending: true })
       .order('id', { ascending: true });
 
     if (error) {
       return res.status(500).json({ error: 'Unable to load organizing committee.' });
     }
-    const serialized = ((data || []) as TeamRow[]).map(serializeTeamMember);
+    const serialized = ((data || []) as TeamRow[]).map((row) => serializeTeamMember(row, false));
     return res.json({
       leadership: serialized.filter((m) => m.groupType === 'leadership'),
       advisors: serialized.filter((m) => m.groupType === 'advisors'),
@@ -365,14 +664,29 @@ export function createApiApp() {
     return res.json({ settings: serializeSiteSettings(data as SiteSettingsRow) });
   });
 
-  app.post('/api/contact', rateLimit(10, 60_000), async (req: Request, res: Response) => {
+  app.post('/api/contact', async (req: Request, res: Response) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
+    const turnstileErr = getTurnstileConfigError();
+    if (turnstileErr) return res.status(503).json({ error: turnstileErr });
 
     const body = req.body as Record<string, unknown>;
     const name = cleanText(body.name, 100);
     const email = cleanText(body.email, 120).toLowerCase();
     const subject = cleanText(body.subject, 140);
     const message = cleanText(body.message, 1500);
+    const turnstileToken = typeof body.turnstileToken === 'string' ? body.turnstileToken : '';
+    const ip = extractClientIp(req);
+
+    const human = await verifyTurnstileToken(turnstileToken, ip);
+    if (!human.success) {
+      return res.status(400).json({ error: human.error || 'Verification check failed.' });
+    }
+
+    const allowed = await enforceDbRateLimits(req, res, [
+      { key: `contact:email:${email || 'none'}`, max: 5, windowSeconds: 900 },
+      { key: `contact:ip:${ip}`, max: 60, windowSeconds: 900 },
+    ]);
+    if (!allowed) return;
 
     if (name.length < 2 || !EMAIL_RE.test(email) || subject.length < 2 || message.length < 5) {
       return res.status(400).json({ error: 'Please complete all contact form fields accurately.' });
@@ -394,119 +708,236 @@ export function createApiApp() {
   // ===================== ADMIN & SUPERADMIN AUTH =====================
 
   app.get('/api/admin/status', async (_req, res) => {
-    const envAdmin = process.env.ADMIN_PASSCODE?.trim();
-    const envSuper = process.env.SUPERADMIN_PASSCODE?.trim();
-
-    let dbAdmin = false;
-    let dbSuper = false;
+    const missingConfig = getRequiredAuthConfigErrors();
+    let hasSuperadmin = false;
     if (supabaseAdmin) {
-      const { data } = await supabaseAdmin.from('admin_config').select('id');
-      const ids = new Set(((data || []) as { id: number }[]).map((r) => r.id));
-      dbAdmin = ids.has(1);
-      dbSuper = ids.has(2);
+      const { count } = await supabaseAdmin
+        .from('organizers')
+        .select('user_id', { count: 'exact', head: true })
+        .eq('role', 'superadmin')
+        .eq('disabled', false);
+      hasSuperadmin = (count ?? 0) > 0;
     }
-
-    const adminStatus = envAdmin
-      ? { configured: true, mode: 'env' as const }
-      : dbAdmin
-      ? { configured: true, mode: 'claimed' as const }
-      : { configured: false, mode: 'unclaimed' as const };
-
-    const superadminStatus = envSuper
-      ? { configured: true, mode: 'env' as const }
-      : dbSuper
-      ? { configured: true, mode: 'claimed' as const }
-      : { configured: false, mode: 'unclaimed' as const };
 
     res.setHeader('Cache-Control', 'no-store');
     return res.json({
-      configured: adminStatus.configured,
-      mode: adminStatus.mode,
-      admin: adminStatus,
-      superadmin: superadminStatus,
+      configured: missingConfig.length === 0,
+      missingConfig,
+      hasSuperadmin,
+      turnstileSiteKey: getTurnstileSiteKey(),
     });
   });
 
-  app.post('/api/admin/bootstrap', rateLimit(10, 60_000), async (req: Request, res: Response) => {
+  app.post('/api/admin/login', async (req: Request, res: Response) => {
+    const missingConfig = getRequiredAuthConfigErrors();
+    if (missingConfig.length > 0 || !supabaseAdmin || !supabasePublic) {
+      return res.status(503).json({
+        error: `Organizer sign-in is disabled until required settings are configured: ${missingConfig.join(', ')}.`,
+      });
+    }
+
     const body = req.body as Record<string, unknown>;
-    const role: AuthRole = body.role === 'superadmin' ? 'superadmin' : 'admin';
-    const rowId = role === 'superadmin' ? 2 : 1;
-    const envPasscode =
-      role === 'superadmin'
-        ? process.env.SUPERADMIN_PASSCODE?.trim()
-        : process.env.ADMIN_PASSCODE?.trim();
+    const email = cleanText(body.email, 120).toLowerCase();
+    const password = typeof body.password === 'string' ? body.password : '';
+    const turnstileToken = typeof body.turnstileToken === 'string' ? body.turnstileToken : '';
+    const ip = extractClientIp(req);
 
-    if (envPasscode) {
-      return res.status(403).json({
-        error: `${role === 'superadmin' ? 'Superadmin' : 'Admin'} passcode is managed via server environment configuration.`,
-      });
+    if (!EMAIL_RE.test(email) || !password) {
+      return res.status(400).json({ error: 'Please enter your organizer email and password.' });
     }
-    if (!supabaseAdmin) return missingSecretResponse(res);
 
-    const { data: existing } = await supabaseAdmin
-      .from('admin_config')
-      .select('id')
-      .eq('id', rowId)
+    const human = await verifyTurnstileToken(turnstileToken, ip);
+    if (!human.success) {
+      return res.status(400).json({ error: human.error || 'Verification check failed.' });
+    }
+
+    const allowed = await enforceDbRateLimits(req, res, [
+      { key: `login:email:${email}`, max: 10, windowSeconds: 900 },
+      { key: `login:ip:${ip}`, max: 60, windowSeconds: 900 },
+    ]);
+    if (!allowed) return;
+
+    const { data: authData, error: authErr } = await supabasePublic.auth.signInWithPassword({
+      email,
+      password,
+    });
+    if (authErr || !authData.user) {
+      return res.status(401).json({ error: 'Invalid organizer email or password.' });
+    }
+
+    const { data: orgData, error: orgErr } = await supabaseAdmin
+      .from('organizers')
+      .select('*')
+      .eq('user_id', authData.user.id)
       .maybeSingle();
-    if (existing) {
-      return res.status(409).json({
-        error: `${role === 'superadmin' ? 'Superadmin' : 'Admin'} passcode has already been claimed. Please sign in.`,
-      });
+
+    const org = orgData as OrganizerRow | null;
+    if (orgErr || !org) {
+      return res.status(403).json({ error: 'This account does not have organizer permissions.' });
+    }
+    if (org.disabled) {
+      return res.status(403).json({ error: 'This organizer account has been disabled.' });
     }
 
-    const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
-    if (passcode.length < 8 || passcode.length > 128) {
-      return res.status(400).json({ error: 'Passcode must be between 8 and 128 characters.' });
-    }
+    const token = signOrganizerToken({
+      userId: org.user_id,
+      email: org.email,
+      role: org.role,
+      tokenVersion: org.token_version,
+    });
 
-    const { error } = await supabaseAdmin
-      .from('admin_config')
-      .insert({ id: rowId, role, password_hash: hashPasscode(passcode) });
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: {
+        userId: org.user_id,
+        email: org.email,
+        fullName: org.full_name,
+        role: org.role,
+        tokenVersion: org.token_version,
+      },
+      action: 'organizer.login',
+      targetType: 'organizer',
+      targetId: org.user_id,
+    });
 
-    if (error) {
-      return res.status(409).json({ error: 'Passcode has already been claimed.' });
-    }
-    return res.status(201).json({ token: signAdminToken(role), role });
+    return res.json({
+      token,
+      user: serializeOrganizer(org),
+    });
   });
 
-  app.post('/api/admin/login', rateLimit(12, 60_000), async (req: Request, res: Response) => {
-    const body = req.body as Record<string, unknown>;
-    const role: AuthRole = body.role === 'superadmin' ? 'superadmin' : 'admin';
-    const rowId = role === 'superadmin' ? 2 : 1;
-    const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
-    if (!passcode) {
-      return res.status(400).json({ error: 'Please enter the passcode.' });
-    }
-
-    const envPasscode =
-      role === 'superadmin'
-        ? process.env.SUPERADMIN_PASSCODE?.trim()
-        : process.env.ADMIN_PASSCODE?.trim();
-
-    if (envPasscode) {
-      if (!timingSafeCompareStrings(passcode, envPasscode)) {
-        return res.status(401).json({ error: `Invalid ${role} passcode.` });
-      }
-      return res.json({ token: signAdminToken(role), role });
-    }
-
-    if (!supabaseAdmin) return missingSecretResponse(res);
-
-    const { data: row } = await supabaseAdmin
-      .from('admin_config')
-      .select('password_hash')
-      .eq('id', rowId)
-      .maybeSingle();
-
-    if (!row?.password_hash) {
-      return res.status(403).json({
-        error: `${role === 'superadmin' ? 'Superadmin' : 'Admin'} passcode has not been set up yet.`,
+  app.post('/api/admin/accept-invite', async (req: Request, res: Response) => {
+    const missingConfig = getRequiredAuthConfigErrors();
+    if (missingConfig.length > 0 || !supabaseAdmin) {
+      return res.status(503).json({
+        error: `Organizer setup is unavailable until required settings are configured: ${missingConfig.join(', ')}.`,
       });
     }
-    if (!verifyPasscodeHash(passcode, row.password_hash)) {
-      return res.status(401).json({ error: `Invalid ${role} passcode.` });
+
+    const body = req.body as Record<string, unknown>;
+    const accessToken = typeof body.accessToken === 'string' ? body.accessToken.trim() : '';
+    const password = typeof body.password === 'string' ? body.password.trim() : '';
+    const turnstileToken = typeof body.turnstileToken === 'string' ? body.turnstileToken : '';
+    const ip = extractClientIp(req);
+
+    if (!accessToken || password.length < 10 || password.length > 128) {
+      return res.status(400).json({
+        error: 'Valid invite session and a password of at least 10 characters are required.',
+      });
     }
-    return res.json({ token: signAdminToken(role), role });
+
+    const human = await verifyTurnstileToken(turnstileToken, ip);
+    if (!human.success) {
+      return res.status(400).json({ error: human.error || 'Verification check failed.' });
+    }
+
+    const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(accessToken);
+    if (userErr || !userData.user) {
+      return res.status(401).json({ error: 'Invite link is invalid or expired.' });
+    }
+
+    const { data: orgData } = await supabaseAdmin
+      .from('organizers')
+      .select('*')
+      .eq('user_id', userData.user.id)
+      .maybeSingle();
+
+    const org = orgData as OrganizerRow | null;
+    if (!org || org.disabled) {
+      return res.status(403).json({ error: 'Organizer invite is not active.' });
+    }
+
+    const { error: updErr } = await supabaseAdmin.auth.admin.updateUserById(org.user_id, {
+      password,
+      email_confirm: true,
+    });
+    if (updErr) {
+      return res.status(500).json({ error: 'Unable to set password for this account.' });
+    }
+
+    await supabaseAdmin
+      .from('organizers')
+      .update({
+        token_version: org.token_version + 1,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('user_id', org.user_id);
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: {
+        userId: org.user_id,
+        email: org.email,
+        fullName: org.full_name,
+        role: org.role,
+        tokenVersion: org.token_version + 1,
+      },
+      action: 'organizer.accepted_invite',
+      targetType: 'organizer',
+      targetId: org.user_id,
+    });
+
+    return res.json({
+      ok: true,
+      email: org.email,
+      message: 'Password set successfully. Please sign in with your email and new password.',
+    });
+  });
+
+  app.get('/api/admin/me', requireAdmin, async (_req, res) => {
+    const actor = getActor(res);
+    return res.json({ user: actor });
+  });
+
+  app.post('/api/admin/account/change-password', requireAdmin, async (req, res) => {
+    if (!supabaseAdmin || !supabasePublic) return missingSecretResponse(res);
+
+    const actor = getActor(res);
+    const body = req.body as Record<string, unknown>;
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword.trim() : '';
+
+    if (!currentPassword || newPassword.length < 10 || newPassword.length > 128) {
+      return res.status(400).json({
+        error: 'Provide your current password and a new password (10–128 characters).',
+      });
+    }
+
+    const { error: checkErr } = await supabasePublic.auth.signInWithPassword({
+      email: actor.email,
+      password: currentPassword,
+    });
+    if (checkErr) {
+      return res.status(401).json({ error: 'Current password is incorrect.' });
+    }
+
+    const { error: updErr } = await supabaseAdmin.auth.admin.updateUserById(actor.userId, {
+      password: newPassword,
+    });
+    if (updErr) {
+      return res.status(500).json({ error: 'Unable to update password.' });
+    }
+
+    const nextVersion = actor.tokenVersion + 1;
+    await supabaseAdmin
+      .from('organizers')
+      .update({ token_version: nextVersion, updated_at: new Date().toISOString() })
+      .eq('user_id', actor.userId);
+    await supabaseAdmin.auth.admin.signOut(actor.userId);
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: { ...actor, tokenVersion: nextVersion },
+      action: 'organizer.password_changed',
+      targetType: 'organizer',
+      targetId: actor.userId,
+    });
+
+    return res.json({
+      ok: true,
+      signedOut: true,
+      message: 'Password updated and active sessions ended. Please sign in again.',
+    });
   });
 
   // ===================== ADMIN OVERVIEW & REGISTRATIONS =====================
@@ -698,6 +1129,16 @@ export function createApiApp() {
       );
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('X-Content-Type-Options', 'nosniff');
+
+      await writeAuditLog(supabaseAdmin, {
+        req,
+        actor: getActor(res),
+        action: 'registration.export_csv',
+        targetType: 'registrations',
+        targetId: scopePart,
+        details: { eventSlug: eventSlug || 'all', category: category || 'all', rowCount: rows.length },
+      });
+
       return res.send(csvContent);
     } catch {
       return res.status(500).json({ error: 'Unable to export CSV.' });
@@ -754,6 +1195,20 @@ export function createApiApp() {
     if (error || !updated) {
       return res.status(500).json({ error: 'Could not update registration.' });
     }
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'registration.update',
+      targetType: 'registration',
+      targetId: String(id),
+      details: {
+        registrationCode: existing.registration_code,
+        attendance: nextAttendance,
+        score: nextScore,
+      },
+    });
+
     return res.json({ registration: serializeRegistration(updated as RegistrationRow) });
   });
 
@@ -769,12 +1224,26 @@ export function createApiApp() {
       .from('registrations')
       .delete()
       .eq('id', id)
-      .select('id');
+      .select('id, registration_code, event_slug');
 
     if (error) return res.status(500).json({ error: 'Could not delete registration.' });
     if (!data || data.length === 0) {
       return res.status(404).json({ error: 'Registration record not found.' });
     }
+
+    const deleted = data[0] as { id: number; registration_code?: string; event_slug?: string };
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'registration.delete',
+      targetType: 'registration',
+      targetId: String(id),
+      details: {
+        registrationCode: deleted.registration_code || '',
+        eventSlug: deleted.event_slug || '',
+      },
+    });
+
     return res.json({ ok: true });
   });
 
@@ -872,6 +1341,16 @@ export function createApiApp() {
     if (error || !created) {
       return res.status(500).json({ error: 'Unable to create event.' });
     }
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'event.create',
+      targetType: 'event',
+      targetId: slug,
+      details: { title, category, registrationOpen: body.registrationOpen === true },
+    });
+
     return res.status(201).json({ event: serializeEvent(created as EventRow, 0) });
   });
 
@@ -946,6 +1425,15 @@ export function createApiApp() {
       .select('id', { count: 'exact', head: true })
       .eq('event_slug', slug);
 
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'event.update',
+      targetType: 'event',
+      targetId: slug,
+      details: { title, registrationOpen },
+    });
+
     return res.json({ event: serializeEvent(updated as EventRow, count ?? 0) });
   });
 
@@ -967,6 +1455,15 @@ export function createApiApp() {
     const { data, error } = await supabaseAdmin.from('events').delete().eq('slug', slug).select('slug');
     if (error) return res.status(500).json({ error: 'Unable to delete event.' });
     if (!data || data.length === 0) return res.status(404).json({ error: 'Event not found.' });
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'event.delete',
+      targetType: 'event',
+      targetId: slug,
+    });
+
     return res.json({ ok: true });
   });
 
@@ -1010,7 +1507,18 @@ export function createApiApp() {
       .single();
 
     if (error || !created) return res.status(500).json({ error: 'Unable to publish announcement.' });
-    return res.status(201).json({ announcement: serializeAnnouncement(created as AnnouncementRow) });
+
+    const createdRow = created as AnnouncementRow;
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'announcement.create',
+      targetType: 'announcement',
+      targetId: String(createdRow.id),
+      details: { title, tag, published },
+    });
+
+    return res.status(201).json({ announcement: serializeAnnouncement(createdRow) });
   });
 
   app.patch('/api/admin/announcements/:id', requireAdmin, async (req, res) => {
@@ -1048,6 +1556,16 @@ export function createApiApp() {
       .single();
 
     if (error || !updated) return res.status(500).json({ error: 'Unable to update announcement.' });
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'announcement.update',
+      targetType: 'announcement',
+      targetId: String(id),
+      details: { title, tag, pinned, published },
+    });
+
     return res.json({ announcement: serializeAnnouncement(updated as AnnouncementRow) });
   });
 
@@ -1063,6 +1581,15 @@ export function createApiApp() {
 
     if (error) return res.status(500).json({ error: 'Unable to delete announcement.' });
     if (!data || data.length === 0) return res.status(404).json({ error: 'Announcement not found.' });
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'announcement.delete',
+      targetType: 'announcement',
+      targetId: String(id),
+    });
+
     return res.json({ ok: true });
   });
 
@@ -1078,7 +1605,9 @@ export function createApiApp() {
       .order('id', { ascending: true });
 
     if (error) return res.status(500).json({ error: 'Unable to load team members.' });
-    return res.json({ members: ((data || []) as TeamRow[]).map(serializeTeamMember) });
+    return res.json({
+      members: ((data || []) as TeamRow[]).map((row) => serializeTeamMember(row, true)),
+    });
   });
 
   app.post('/api/admin/team', requireSuperadmin, async (req, res) => {
@@ -1094,6 +1623,7 @@ export function createApiApp() {
     const image = cleanText(body.image, 200) || '/img/logo.png';
     const email = cleanText(body.email, 120);
     const phone = cleanText(body.phone, 30);
+    const showPhone = body.showPhone === true;
     const instagram = cleanText(body.instagram, 160);
     const linkedin = cleanText(body.linkedin, 160);
 
@@ -1120,6 +1650,7 @@ export function createApiApp() {
         image,
         email,
         phone,
+        show_phone: showPhone,
         instagram,
         linkedin,
         sort_order: maxOrder + 1,
@@ -1128,7 +1659,18 @@ export function createApiApp() {
       .single();
 
     if (error || !created) return res.status(500).json({ error: 'Unable to add team member.' });
-    return res.status(201).json({ member: serializeTeamMember(created as TeamRow) });
+
+    const createdRow = created as TeamRow;
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'team.create',
+      targetType: 'team_member',
+      targetId: String(createdRow.id),
+      details: { name, role, groupType, showPhone },
+    });
+
+    return res.status(201).json({ member: serializeTeamMember(createdRow, true) });
   });
 
   app.patch('/api/admin/team/:id', requireSuperadmin, async (req, res) => {
@@ -1154,16 +1696,28 @@ export function createApiApp() {
     const image = body.image !== undefined ? cleanText(body.image, 200) : existing.image;
     const email = body.email !== undefined ? cleanText(body.email, 120) : existing.email;
     const phone = body.phone !== undefined ? cleanText(body.phone, 30) : existing.phone;
+    const showPhone =
+      typeof body.showPhone === 'boolean' ? body.showPhone : Boolean(existing.show_phone);
 
     const { data: updated, error } = await supabaseAdmin
       .from('team_members')
-      .update({ group_type: groupType, name, role, dept, image, email, phone })
+      .update({ group_type: groupType, name, role, dept, image, email, phone, show_phone: showPhone })
       .eq('id', id)
       .select('*')
       .single();
 
     if (error || !updated) return res.status(500).json({ error: 'Unable to update team member.' });
-    return res.json({ member: serializeTeamMember(updated as TeamRow) });
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'team.update',
+      targetType: 'team_member',
+      targetId: String(id),
+      details: { name, role, showPhone },
+    });
+
+    return res.json({ member: serializeTeamMember(updated as TeamRow, true) });
   });
 
   app.delete('/api/admin/team/:id', requireSuperadmin, async (req, res) => {
@@ -1173,6 +1727,15 @@ export function createApiApp() {
     const { data, error } = await supabaseAdmin.from('team_members').delete().eq('id', id).select('id');
     if (error) return res.status(500).json({ error: 'Unable to delete team member.' });
     if (!data || data.length === 0) return res.status(404).json({ error: 'Team member not found.' });
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'team.delete',
+      targetType: 'team_member',
+      targetId: String(id),
+    });
+
     return res.json({ ok: true });
   });
 
@@ -1219,7 +1782,18 @@ export function createApiApp() {
       .single();
 
     if (error || !created) return res.status(500).json({ error: 'Unable to add sponsor.' });
-    return res.status(201).json({ sponsor: serializeSponsor(created as SponsorRow) });
+
+    const createdRow = created as SponsorRow;
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'sponsor.create',
+      targetType: 'sponsor',
+      targetId: String(createdRow.id),
+      details: { name, tier, active },
+    });
+
+    return res.status(201).json({ sponsor: serializeSponsor(createdRow) });
   });
 
   app.patch('/api/admin/sponsors/:id', requireSuperadmin, async (req, res) => {
@@ -1252,6 +1826,16 @@ export function createApiApp() {
       .single();
 
     if (error || !updated) return res.status(500).json({ error: 'Unable to update sponsor.' });
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'sponsor.update',
+      targetType: 'sponsor',
+      targetId: String(id),
+      details: { name, tier, active },
+    });
+
     return res.json({ sponsor: serializeSponsor(updated as SponsorRow) });
   });
 
@@ -1262,6 +1846,15 @@ export function createApiApp() {
     const { data, error } = await supabaseAdmin.from('sponsors').delete().eq('id', id).select('id');
     if (error) return res.status(500).json({ error: 'Unable to delete sponsor.' });
     if (!data || data.length === 0) return res.status(404).json({ error: 'Sponsor not found.' });
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'sponsor.delete',
+      targetType: 'sponsor',
+      targetId: String(id),
+    });
+
     return res.json({ ok: true });
   });
 
@@ -1313,6 +1906,16 @@ export function createApiApp() {
 
     if (error) return res.status(500).json({ error: 'Unable to update message status.' });
     if (!data || data.length === 0) return res.status(404).json({ error: 'Message not found.' });
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'contact.update',
+      targetType: 'contact_message',
+      targetId: String(id),
+      details: { status },
+    });
+
     return res.json({ ok: true, status });
   });
 
@@ -1328,6 +1931,15 @@ export function createApiApp() {
 
     if (error) return res.status(500).json({ error: 'Unable to delete message.' });
     if (!data || data.length === 0) return res.status(404).json({ error: 'Message not found.' });
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'contact.delete',
+      targetType: 'contact_message',
+      targetId: String(id),
+    });
+
     return res.json({ ok: true });
   });
 
@@ -1362,11 +1974,22 @@ export function createApiApp() {
     if (error) {
       return res.status(500).json({ error: 'Unable to bulk toggle event registrations.' });
     }
+
+    const updatedCount = (data || []).length;
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'event.bulk_toggle',
+      targetType: 'events',
+      targetId: category || 'all',
+      details: { registrationOpen: body.registrationOpen, updatedCount },
+    });
+
     return res.json({
       ok: true,
       registrationOpen: body.registrationOpen,
       category: category || 'all',
-      updatedCount: (data || []).length,
+      updatedCount,
     });
   });
 
@@ -1430,45 +2053,236 @@ export function createApiApp() {
     if (error || !updated) {
       return res.status(500).json({ error: 'Unable to update site settings.' });
     }
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor: getActor(res),
+      action: 'settings.update',
+      targetType: 'site_settings',
+      targetId: '1',
+      details: {
+        datesBadge,
+        showRegistrationBanner,
+        hasBrochureUrl: Boolean(brochureUrl),
+        hasContactPhones: Boolean(contactPhones),
+      },
+    });
+
     return res.json({ settings: serializeSiteSettings(updated as SiteSettingsRow) });
   });
 
-  app.post('/api/superadmin/security/passcode', requireSuperadmin, async (req, res) => {
+  // ===================== SUPERADMIN ORGANIZER & AUDIT MANAGEMENT =====================
+
+  app.get('/api/superadmin/organizers', requireSuperadmin, async (_req, res) => {
     if (!supabaseAdmin) return missingSecretResponse(res);
 
-    const body = req.body as Record<string, unknown>;
-    const targetRole: AuthRole = body.targetRole === 'superadmin' ? 'superadmin' : 'admin';
-    const newPasscode = typeof body.newPasscode === 'string' ? body.newPasscode.trim() : '';
+    const { data, error } = await supabaseAdmin
+      .from('organizers')
+      .select('user_id, email, full_name, role, disabled, token_version, invited_by, created_at, updated_at')
+      .order('created_at', { ascending: true });
 
-    if (newPasscode.length < 8 || newPasscode.length > 128) {
-      return res.status(400).json({ error: 'New passcode must be between 8 and 128 characters.' });
+    if (error) {
+      return res.status(500).json({ error: 'Unable to load organizer accounts.' });
     }
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ organizers: ((data || []) as OrganizerRow[]).map(serializeOrganizer) });
+  });
 
-    const envOverride =
-      targetRole === 'superadmin'
-        ? process.env.SUPERADMIN_PASSCODE?.trim()
-        : process.env.ADMIN_PASSCODE?.trim();
-    if (envOverride) {
-      return res.status(403).json({
-        error: `${targetRole} passcode is currently locked by server environment configuration.`,
+  app.post('/api/superadmin/organizers/invite', requireSuperadmin, async (req, res) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+
+    const actor = getActor(res);
+    const body = req.body as Record<string, unknown>;
+    const email = cleanText(body.email, 120).toLowerCase();
+    const fullName = cleanText(body.fullName, 100);
+    const role: AuthRole = body.role === 'superadmin' ? 'superadmin' : 'admin';
+
+    if (!EMAIL_RE.test(email) || fullName.length < 2) {
+      return res.status(400).json({
+        error: 'Provide a valid organizer email address and full name (min 2 characters).',
       });
     }
 
-    const rowId = targetRole === 'superadmin' ? 2 : 1;
-    const { error } = await supabaseAdmin.from('admin_config').upsert({
-      id: rowId,
-      role: targetRole,
-      password_hash: hashPasscode(newPasscode),
-      claimed_at: new Date().toISOString(),
+    const { data: existingOrg } = await supabaseAdmin
+      .from('organizers')
+      .select('user_id, email')
+      .eq('email', email)
+      .maybeSingle();
+
+    if (existingOrg) {
+      return res.status(409).json({
+        error: 'An organizer account with this email already exists.',
+      });
+    }
+
+    const origin = (
+      process.env.APP_ORIGIN?.trim() || `${req.protocol}://${req.get('host') || 'localhost:3000'}`
+    ).replace(/\/+$/, '');
+
+    const { data: inviteData, error: inviteErr } = await supabaseAdmin.auth.admin.inviteUserByEmail(
+      email,
+      {
+        redirectTo: `${origin}/admin`,
+        data: { full_name: fullName, role },
+      }
+    );
+
+    if (inviteErr || !inviteData?.user) {
+      return res.status(500).json({
+        error:
+          inviteErr?.message ||
+          'Unable to send Supabase organizer invite. Verify custom SMTP is configured in Supabase Auth.',
+      });
+    }
+
+    const now = new Date().toISOString();
+    const { data: createdOrg, error: insertErr } = await supabaseAdmin
+      .from('organizers')
+      .upsert({
+        user_id: inviteData.user.id,
+        email,
+        full_name: fullName,
+        role,
+        disabled: false,
+        token_version: 1,
+        invited_by: actor.userId,
+        created_at: now,
+        updated_at: now,
+      })
+      .select('*')
+      .single();
+
+    if (insertErr || !createdOrg) {
+      return res.status(500).json({ error: 'Invite sent, but failed to create organizer record.' });
+    }
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor,
+      action: 'organizer.invite',
+      targetType: 'organizer',
+      targetId: inviteData.user.id,
+      details: { email, fullName, role },
     });
 
-    if (error) {
-      return res.status(500).json({ error: 'Unable to update passcode.' });
+    return res.status(201).json({
+      organizer: serializeOrganizer(createdOrg as OrganizerRow),
+      message: `Invite sent to ${email} as ${role}.`,
+    });
+  });
+
+  app.patch('/api/superadmin/organizers/:userId', requireSuperadmin, async (req, res) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+
+    const actor = getActor(res);
+    const userId = cleanText(req.params.userId, 64);
+    const body = req.body as Record<string, unknown>;
+
+    const { data: existingData } = await supabaseAdmin
+      .from('organizers')
+      .select('*')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    const existing = existingData as OrganizerRow | null;
+    if (!existing) {
+      return res.status(404).json({ error: 'Organizer account not found.' });
     }
+
+    const nextDisabled =
+      typeof body.disabled === 'boolean' ? body.disabled : Boolean(existing.disabled);
+    const nextRole: AuthRole =
+      body.role === 'superadmin' || body.role === 'admin' ? body.role : existing.role;
+
+    if (userId === actor.userId && nextDisabled) {
+      return res.status(400).json({ error: 'You cannot disable your own active superadmin account.' });
+    }
+    if (userId === actor.userId && nextRole !== 'superadmin') {
+      return res.status(400).json({ error: 'You cannot demote your own superadmin role.' });
+    }
+
+    const nextTokenVersion = existing.token_version + 1;
+    const { data: updated, error: updateErr } = await supabaseAdmin
+      .from('organizers')
+      .update({
+        disabled: nextDisabled,
+        role: nextRole,
+        token_version: nextTokenVersion,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('user_id', userId)
+      .select('*')
+      .single();
+
+    if (updateErr || !updated) {
+      return res.status(500).json({ error: 'Unable to update organizer account.' });
+    }
+
+    await supabaseAdmin.auth.admin.updateUserById(userId, {
+      ban_duration: nextDisabled ? '876000h' : 'none',
+    });
+    if (nextDisabled || nextRole !== existing.role) {
+      await supabaseAdmin.auth.admin.signOut(userId);
+    }
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor,
+      action: 'organizer.update',
+      targetType: 'organizer',
+      targetId: userId,
+      details: {
+        email: existing.email,
+        disabled: nextDisabled,
+        role: nextRole,
+        previousDisabled: Boolean(existing.disabled),
+        previousRole: existing.role,
+      },
+    });
+
+    return res.json({ organizer: serializeOrganizer(updated as OrganizerRow) });
+  });
+
+  app.get('/api/superadmin/audit-logs', requireSuperadmin, async (req, res) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 40));
+    const from = (page - 1) * limit;
+    const to = from + limit - 1;
+
+    const { data, count, error } = await supabaseAdmin
+      .from('audit_logs')
+      .select(
+        'id, actor_user_id, actor_email, actor_role, action, target_type, target_id, details, ip_address, created_at',
+        { count: 'exact' }
+      )
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to);
+
+    if (error) {
+      return res.status(500).json({ error: 'Unable to load audit logs.' });
+    }
+
+    const rows = (data || []) as AuditLogRow[];
+    res.setHeader('Cache-Control', 'no-store');
     return res.json({
-      ok: true,
-      targetRole,
-      message: `${targetRole === 'superadmin' ? 'Superadmin' : 'Admin'} passcode updated successfully.`,
+      logs: rows.map((row) => ({
+        id: row.id,
+        actorUserId: row.actor_user_id,
+        actorEmail: row.actor_email,
+        actorRole: row.actor_role,
+        action: row.action,
+        targetType: row.target_type,
+        targetId: row.target_id,
+        details: row.details || {},
+        ipAddress: row.ip_address,
+        createdAt: row.created_at,
+      })),
+      total: count ?? rows.length,
+      page,
+      limit,
     });
   });
 
