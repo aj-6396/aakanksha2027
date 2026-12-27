@@ -15,12 +15,16 @@ export default defineConfig(({mode}) => {
     env.VITE_TURNSTILE_SITE_KEY ||
     env.TURNSTILE_SITE_KEY ||
     (isProdMode ? '' : '1x00000000000000000000AA');
+  const assetVersion =
+    (env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 8) ||
+    Date.now().toString(36);
 
   return {
     define: {
       __AAKANKSHA_SUPABASE_URL__: JSON.stringify(publicSupabaseUrl),
       __AAKANKSHA_SUPABASE_KEY__: JSON.stringify(publicSupabaseKey),
       __AAKANKSHA_TURNSTILE_SITE_KEY__: JSON.stringify(publicTurnstileSiteKey),
+      __AAKANKSHA_ASSET_VERSION__: JSON.stringify(assetVersion),
     },
     plugins: [
       react(),
@@ -46,19 +50,19 @@ export default defineConfig(({mode}) => {
           theme_color: '#07070D',
           icons: [
             {
-              src: '/icons/icon-192.png',
+              src: `/icons/icon-192.png?v=${assetVersion}`,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/icons/icon-512.png',
+              src: `/icons/icon-512.png?v=${assetVersion}`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/icons/icon-512.png',
+              src: `/icons/icon-512.png?v=${assetVersion}`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -66,6 +70,7 @@ export default defineConfig(({mode}) => {
           ],
         },
         workbox: {
+          cleanupOutdatedCaches: true,
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'],
@@ -80,12 +85,12 @@ export default defineConfig(({mode}) => {
               handler: 'NetworkOnly',
             },
             {
-              urlPattern: /^\/img\//,
+              urlPattern: /^\/(?:img|icons)\//,
               handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'aakanksha-images',
                 expiration: {
-                  maxEntries: 100,
+                  maxEntries: 120,
                   maxAgeSeconds: 7 * 24 * 60 * 60,
                 },
               },
@@ -93,6 +98,15 @@ export default defineConfig(({mode}) => {
           ],
         },
       }),
+      {
+        name: 'version-html-assets',
+        transformIndexHtml(html: string) {
+          return html.replace(
+            /(href="\/(?:img|icons)\/[^"?]+)(")/g,
+            `$1?v=${assetVersion}$2`
+          );
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

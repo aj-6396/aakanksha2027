@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ImageOff } from 'lucide-react';
+import { withAssetVersion } from '../lib/assetUrl';
 
 interface SafeImageProps {
   src: string;
@@ -11,8 +12,13 @@ interface SafeImageProps {
 
 export function SafeImage({ src, alt, className = '', fallbackLabel, icon }: SafeImageProps) {
   const [failed, setFailed] = useState(false);
+  const resolvedSrc = withAssetVersion(src);
 
-  if (failed || !src) {
+  useEffect(() => {
+    setFailed(false);
+  }, [resolvedSrc]);
+
+  if (failed || !resolvedSrc) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-[#121324] text-slate-400 p-4 text-center ${className}`}
@@ -29,7 +35,7 @@ export function SafeImage({ src, alt, className = '', fallbackLabel, icon }: Saf
 
   return (
     <img
-      src={src}
+      src={resolvedSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}

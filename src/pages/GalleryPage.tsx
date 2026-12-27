@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { SafeImage } from '../components/SafeImage';
+import { withAssetVersion } from '../lib/assetUrl';
 
 const GALLERY_ITEMS: { file: string; caption: string }[] = [
   { file: '11.jpg', caption: 'Live Stage Band Showcase — AAKANKSHA Main Stage' },
@@ -151,7 +152,7 @@ export function GalleryPage() {
             className="flex flex-col items-center gap-3 max-w-[94vw] sm:max-w-[85vw]"
           >
             <img
-              src={selectedSrc}
+              src={withAssetVersion(selectedSrc)}
               alt={selectedItem.caption}
               referrerPolicy="no-referrer"
               className="max-h-[72dvh] sm:max-h-[80vh] max-w-[94vw] sm:max-w-[85vw] rounded-2xl border border-white/15 object-contain"
