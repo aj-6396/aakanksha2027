@@ -1,10 +1,38 @@
-import { Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Crown, ShieldCheck, X } from 'lucide-react';
 import { SafeImage } from './SafeImage';
 import { parseHelplineContacts, useSiteSettings } from '../hooks/useSiteSettings';
 import { openConsentPrompt } from '../lib/consent';
+import { registerSecretTap } from '../lib/secretTap';
 
 export function Footer() {
   const { settings } = useSiteSettings();
+  const navigate = useNavigate();
+  const tapTimestampsRef = useRef<number[]>([]);
+  const [showOrganizerGate, setShowOrganizerGate] = useState(false);
+
+  useEffect(() => {
+    if (!showOrganizerGate) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowOrganizerGate(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showOrganizerGate]);
+
+  const handleCopyrightTap = () => {
+    const result = registerSecretTap(tapTimestampsRef.current, Date.now());
+    tapTimestampsRef.current = result.timestamps;
+    if (result.triggered) {
+      setShowOrganizerGate(true);
+    }
+  };
+
+  const openPortal = (path: '/admin' | '/superadmin') => {
+    setShowOrganizerGate(false);
+    navigate(path);
+  };
   return (
     <footer className="border-t border-white/10 bg-[#05050A] text-slate-300 mt-20">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
@@ -118,7 +146,12 @@ export function Footer() {
         </div>
 
         <div className="mt-10 pt-6 border-t border-white/10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-xs text-slate-500">
-          <p>© 2027 AAKANKSHA — Institute of Science, Banaras Hindu University.</p>
+          <p
+            onClick={handleCopyrightTap}
+            className="select-none cursor-default"
+          >
+            © 2027 AAKANKSHA — Institute of Science, Banaras Hindu University.
+          </p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-slate-400">
             <Link to="/privacy-policy" className="hover:text-amber-300 transition-colors">
               Privacy Policy
@@ -142,6 +175,63 @@ export function Footer() {
           </div>
         </div>
       </div>
+
+      {showOrganizerGate && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Organizer Portal Access"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowOrganizerGate(false);
+          }}
+        >
+          <div className="w-full max-w-sm stage-glass bg-[#0D0E1B] border border-white/15 rounded-2xl p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+              <div>
+                <h2 className="font-display text-base font-bold text-white">Organizer Access</h2>
+                <p className="text-[11px] text-slate-400">
+                  Choose portal to sign in inside the app.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowOrganizerGate(false)}
+                aria-label="Close organizer access dialog"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => openPortal('/admin')}
+                className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-200 hover:bg-amber-400/25 transition-colors text-left"
+              >
+                <span className="flex items-center gap-2.5 font-semibold text-sm text-white">
+                  <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
+                  Admin Portal
+                </span>
+                <span className="text-[11px] font-mono text-amber-300">/admin</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openPortal('/superadmin')}
+                className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/35 text-fuchsia-200 hover:bg-fuchsia-500/25 transition-colors text-left"
+              >
+                <span className="flex items-center gap-2.5 font-semibold text-sm text-white">
+                  <Crown className="w-4 h-4 text-fuchsia-300 shrink-0" />
+                  Superadmin Console
+                </span>
+                <span className="text-[11px] font-mono text-fuchsia-300">/superadmin</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </footer>
   );
 }

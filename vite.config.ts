@@ -68,6 +68,34 @@ export default defineConfig(({mode}) => {
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: 'Admin Portal',
+              short_name: 'Admin',
+              description: 'Open AAKANKSHA 2027 Admin Console',
+              url: '/admin',
+              icons: [
+                {
+                  src: `/icons/icon-192.png?v=${assetVersion}`,
+                  sizes: '192x192',
+                  type: 'image/png',
+                },
+              ],
+            },
+            {
+              name: 'Superadmin Console',
+              short_name: 'Superadmin',
+              description: 'Open AAKANKSHA 2027 Superadmin Console',
+              url: '/superadmin',
+              icons: [
+                {
+                  src: `/icons/icon-192.png?v=${assetVersion}`,
+                  sizes: '192x192',
+                  type: 'image/png',
+                },
+              ],
+            },
+          ],
         },
         workbox: {
           cleanupOutdatedCaches: true,
