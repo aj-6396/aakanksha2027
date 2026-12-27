@@ -26,13 +26,21 @@ async function startServer() {
         lastModified: true,
         setHeaders: (res, filePath) => {
           const normalized = filePath.replace(/\\/g, '/');
-          if (normalized.endsWith('/index.html')) {
+          if (
+            normalized.endsWith('/index.html') ||
+            normalized.endsWith('/sw.js') ||
+            normalized.endsWith('/registerSW.js') ||
+            normalized.endsWith('/manifest.webmanifest')
+          ) {
             res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+            if (normalized.endsWith('/manifest.webmanifest')) {
+              res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+            }
           } else if (normalized.includes('/assets/aistudio/')) {
             res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
           } else if (normalized.includes('/assets/')) {
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-          } else if (normalized.includes('/img/')) {
+          } else if (normalized.includes('/img/') || normalized.includes('/icons/')) {
             res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
           }
         },

@@ -5,11 +5,14 @@ import {
   ArrowRight,
   Bell,
   Calendar,
+  Download,
   FileText,
   Flame,
   MapPin,
   Pin,
+  Share,
   Sparkles,
+  X,
 } from 'lucide-react';
 import {
   EVENT_CATEGORIES,
@@ -26,6 +29,7 @@ import {
 } from '../lib/supabasePublic';
 import { SafeImage } from '../components/SafeImage';
 import { getStoredConsent } from '../lib/consent';
+import { usePwaInstall } from '../hooks/usePwaInstall';
 
 type PhaseOption =
   | 'Phase 1 (Prelims & Written)'
@@ -45,6 +49,17 @@ function readUiPrefs(): { category?: string; phase?: PhaseOption } {
 export function HomePage() {
   const { events } = useEvents();
   const { settings } = useSiteSettings();
+  const { isInstalled, isIos, promptInstall } = usePwaInstall();
+  const [showInstallHelp, setShowInstallHelp] = useState(false);
+
+  const handleAddToHome = async () => {
+    const outcome = await promptInstall();
+    if (outcome === 'unavailable') {
+      setShowInstallHelp((prev) => !prev);
+    } else {
+      setShowInstallHelp(false);
+    }
+  };
   const [selectedCategory, setSelectedCategory] = useState<string>(
     () => readUiPrefs().category || 'Music'
   );
@@ -149,7 +164,45 @@ export function HomePage() {
                     Official Brochure (PDF)
                   </a>
                 )}
+                {!isInstalled && (
+                  <button
+                    type="button"
+                    onClick={handleAddToHome}
+                    className="inline-flex items-center gap-2 px-5 py-3.5 text-sm font-semibold text-white bg-violet-500/20 border border-violet-400/40 rounded-xl hover:bg-violet-500/30 transition-colors whitespace-nowrap"
+                  >
+                    <Download className="w-4 h-4 text-amber-300" />
+                    Add to Home Screen
+                  </button>
+                )}
               </div>
+
+              {showInstallHelp && !isInstalled && (
+                <div className="stage-glass rounded-xl border border-violet-400/30 p-3.5 text-xs text-slate-200 flex items-start justify-between gap-3">
+                  <div className="space-y-1 leading-relaxed">
+                    <p className="font-semibold text-amber-300">Install AAKANKSHA 2027 on Your Home Screen</p>
+                    {isIos ? (
+                      <p>
+                        Tap the <Share className="w-3.5 h-3.5 inline mx-0.5 text-amber-300" />{' '}
+                        <strong>Share</strong> button in Safari, then choose{' '}
+                        <strong>Add to Home Screen</strong>.
+                      </p>
+                    ) : (
+                      <p>
+                        Open your browser menu (<strong>⋮</strong> or install icon in the address bar) and select{' '}
+                        <strong>Install app</strong> / <strong>Add to Home screen</strong>.
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowInstallHelp(false)}
+                    aria-label="Close install instructions"
+                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
 
               <div className="pt-4 border-t border-white/10 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-400">
                 <span>Auditions: New Lecture Theatre Complex, I.Sc., BHU</span>
