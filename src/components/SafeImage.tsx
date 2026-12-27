@@ -8,9 +8,17 @@ interface SafeImageProps {
   className?: string;
   fallbackLabel?: string;
   icon?: ReactNode;
+  loading?: 'eager' | 'lazy';
 }
 
-export function SafeImage({ src, alt, className = '', fallbackLabel, icon }: SafeImageProps) {
+export function SafeImage({
+  src,
+  alt,
+  className = '',
+  fallbackLabel,
+  icon,
+  loading,
+}: SafeImageProps) {
   const [failed, setFailed] = useState(false);
   const resolvedSrc = withAssetVersion(src);
 
@@ -37,6 +45,7 @@ export function SafeImage({ src, alt, className = '', fallbackLabel, icon }: Saf
     <img
       src={resolvedSrc}
       alt={alt}
+      loading={loading}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}

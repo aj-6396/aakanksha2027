@@ -42,6 +42,7 @@ import {
 } from '../components/InlineEditModals';
 import type { FestivalEvent } from '../data/events';
 import { GalleryUploadModal } from '../components/GalleryUploadModal';
+import { HeroAutoGallery } from '../components/HeroAutoGallery';
 
 type PhaseOption =
   | 'Phase 1 (Prelims & Written)'
@@ -265,33 +266,7 @@ export function HomePage() {
               className="lg:col-span-6"
             >
               <div className="relative rounded-2xl p-[1px] bg-gradient-to-br from-violet-500/50 via-fuchsia-500/30 to-amber-400/50 shadow-2xl shadow-violet-950/40">
-                <div className="relative h-80 sm:h-[420px] lg:h-[440px] rounded-2xl overflow-hidden bg-[#0D0E1B]">
-                  <SafeImage
-                    src="/img/hero-section.webp"
-                    alt="AAKANKSHA cultural festival live stage showcase at Institute of Science, BHU"
-                    className="w-full h-full object-cover object-[center_15%]"
-                    fallbackLabel="AAKANKSHA 2027 Stage Showcase"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#07070D] via-[#07070D]/35 to-transparent" />
-
-                  <div className="absolute bottom-0 inset-x-0 p-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                    <div>
-                      <p className="text-xs font-semibold text-amber-300 uppercase tracking-wider">
-                        Swatantrata Bhawan · Grand Finale
-                      </p>
-                      <p className="font-display text-xl sm:text-2xl font-bold text-white mt-0.5">
-                        6 Wings · {events.length} Competitions
-                      </p>
-                    </div>
-                    <Link
-                      to="/events/music"
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-violet-600/90 hover:bg-violet-500 backdrop-blur-md border border-violet-300/30 rounded-xl transition-colors whitespace-nowrap shrink-0"
-                    >
-                      Explore Music Wing
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
-                  </div>
-                </div>
+                <HeroAutoGallery eventCount={events.length} />
               </div>
             </motion.div>
           </div>
