@@ -155,7 +155,7 @@ export function TurnstileWidget({ onTokenChange, resetSignal = 0, className = ''
   }
 
   return (
-    <div className={className}>
+    <div className={`max-w-full overflow-x-auto ${className}`}>
       <div ref={containerRef} className="min-h-[65px]" />
     </div>
   );

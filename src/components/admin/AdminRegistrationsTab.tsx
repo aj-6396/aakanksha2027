@@ -408,125 +408,45 @@ export function AdminRegistrationsTab({
                 No participants registered for this event yet.
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-white/10 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      <th className="py-3 px-4">Code</th>
-                      <th className="py-3 px-4">Participant</th>
-                      <th className="py-3 px-4">BHU Details</th>
-                      <th className="py-3 px-4">Track / Team</th>
-                      <th className="py-3 px-4">Attendance</th>
-                      <th className="py-3 px-4">Score (0–100)</th>
-                      {isSuperadmin && <th className="py-3 px-4 text-right">Actions</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/10 text-xs">
-                    {ev.users.map((row) => {
-                      const draftScore = scoreDrafts[row.id] ?? row.score ?? '';
-                      const isSaving = savingId === row.id;
-                      const isSaved = savedId === row.id;
-                      const scoreChanged = draftScore !== (row.score ?? '');
+              <>
+                {/* Mobile Card Layout for Venue Check-In */}
+                <div className="md:hidden divide-y divide-white/10">
+                  {ev.users.map((row) => {
+                    const draftScore = scoreDrafts[row.id] ?? row.score ?? '';
+                    const isSaving = savingId === row.id;
+                    const isSaved = savedId === row.id;
+                    const scoreChanged = draftScore !== (row.score ?? '');
 
-                      return (
-                        <tr key={row.id} className="hover:bg-white/[0.02]">
-                          <td className="py-3 px-4 font-mono font-semibold text-amber-300 whitespace-nowrap">
-                            {row.registrationCode}
-                          </td>
-                          <td className="py-3 px-4">
-                            <p className="font-semibold text-white">{row.fullName}</p>
-                            <p className="text-slate-400">{row.email}</p>
-                            <p className="text-slate-400 tabular-nums">{row.phone}</p>
-                          </td>
-                          <td className="py-3 px-4">
-                            <p className="font-mono text-slate-200">{row.enrollmentNo}</p>
-                            <p className="text-slate-400">{row.department}</p>
-                            <p className="text-slate-500">{row.courseYear}</p>
-                          </td>
-                          <td className="py-3 px-4 max-w-[240px]">
-                            {row.participationMode === 'Group' ? (
-                              <p className="text-violet-300">
-                                Team {row.teamName}: {[row.fullName, ...row.teamMembers].join(', ')}
-                              </p>
-                            ) : (
-                              <p className="text-slate-400">Solo Entry</p>
-                            )}
-                            {row.entryDetails && (
-                              <p className="text-slate-300 mt-0.5">{row.entryDetails}</p>
-                            )}
-                            {row.accompaniment && (
-                              <p className="text-slate-400 mt-0.5">Accomp: {row.accompaniment}</p>
-                            )}
-                          </td>
-                          <td className="py-3 px-4 whitespace-nowrap">
-                            <select
-                              aria-label={`Attendance for ${row.fullName}`}
-                              value={row.attendance || 'Pending'}
-                              disabled={isSaving}
-                              onChange={(e) =>
-                                handleUpdateRecord(row.id, {
-                                  attendance: e.target.value as 'Pending' | 'Present' | 'Absent',
-                                })
-                              }
-                              className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg border bg-[#07070D] focus:outline-none ${
-                                row.attendance === 'Present'
-                                  ? 'border-emerald-400/40 text-emerald-300'
-                                  : row.attendance === 'Absent'
-                                  ? 'border-rose-400/40 text-rose-300'
-                                  : 'border-white/15 text-slate-300'
-                              }`}
-                            >
-                              <option value="Pending">Pending</option>
-                              <option value="Present">Present</option>
-                              <option value="Absent">Absent</option>
-                            </select>
-                          </td>
-                          <td className="py-3 px-4 whitespace-nowrap">
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="text"
-                                inputMode="decimal"
-                                value={draftScore}
-                                onChange={(e) =>
-                                  setScoreDrafts((prev) => ({
-                                    ...prev,
-                                    [row.id]: e.target.value,
-                                  }))
-                                }
-                                placeholder="—"
-                                aria-label={`Score for ${row.fullName}`}
-                                className="w-16 px-2 py-1 text-xs font-mono text-center bg-black/40 border border-white/15 rounded-lg text-white tabular-nums focus:outline-none focus:border-amber-400"
-                              />
-                              {scoreChanged && (
-                                <button
-                                  type="button"
-                                  disabled={isSaving}
-                                  onClick={() => handleUpdateRecord(row.id, { score: draftScore })}
-                                  className="px-2 py-1 text-[11px] font-semibold text-slate-950 bg-amber-400 rounded-md hover:bg-amber-300"
-                                >
-                                  Save
-                                </button>
-                              )}
-                              {isSaved && !scoreChanged && (
-                                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                              )}
-                            </div>
-                          </td>
+                    return (
+                      <div key={row.id} className="p-4 space-y-3 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-mono font-semibold text-amber-300">
+                              {row.registrationCode}
+                            </p>
+                            <p className="font-semibold text-sm text-white truncate">
+                              {row.fullName}
+                            </p>
+                            <p className="text-slate-400 truncate">{row.email}</p>
+                            <p className="text-slate-400 tabular-nums">
+                              {row.phone} · {row.enrollmentNo}
+                            </p>
+                          </div>
                           {isSuperadmin && (
-                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <div className="shrink-0">
                               {confirmDeleteId === row.id ? (
-                                <div className="inline-flex items-center gap-1.5">
+                                <div className="flex items-center gap-1">
                                   <button
                                     type="button"
                                     onClick={() => handleDelete(row.id)}
-                                    className="px-2 py-1 text-xs font-semibold text-white bg-rose-600 rounded-md hover:bg-rose-500"
+                                    className="px-2 py-1 text-[11px] font-semibold text-white bg-rose-600 rounded-md"
                                   >
                                     Confirm
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteId(null)}
-                                    className="px-2 py-1 text-xs text-slate-300 hover:text-white"
+                                    className="px-2 py-1 text-[11px] text-slate-300"
                                   >
                                     Cancel
                                   </button>
@@ -536,19 +456,227 @@ export function AdminRegistrationsTab({
                                   type="button"
                                   onClick={() => setConfirmDeleteId(row.id)}
                                   aria-label={`Delete registration ${row.registrationCode}`}
-                                  className="p-1.5 text-slate-500 hover:text-rose-400 rounded-md"
+                                  className="p-1.5 text-slate-400 hover:text-rose-400 rounded-md"
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
                               )}
-                            </td>
+                            </div>
                           )}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                        </div>
+
+                        <div className="text-slate-400 space-y-0.5">
+                          <p>
+                            {row.department} · {row.courseYear}
+                          </p>
+                          {row.participationMode === 'Group' && (
+                            <p className="text-violet-300">
+                              Team {row.teamName}: {[row.fullName, ...row.teamMembers].join(', ')}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 pt-1">
+                          <select
+                            aria-label={`Mobile attendance for ${row.fullName}`}
+                            value={row.attendance || 'Pending'}
+                            disabled={isSaving}
+                            onChange={(e) =>
+                              handleUpdateRecord(row.id, {
+                                attendance: e.target.value as 'Pending' | 'Present' | 'Absent',
+                              })
+                            }
+                            className={`px-2.5 py-2 text-xs font-semibold rounded-lg border bg-[#07070D] ${
+                              row.attendance === 'Present'
+                                ? 'border-emerald-400/40 text-emerald-300'
+                                : row.attendance === 'Absent'
+                                ? 'border-rose-400/40 text-rose-300'
+                                : 'border-white/15 text-slate-300'
+                            }`}
+                          >
+                            <option value="Pending">Pending</option>
+                            <option value="Present">Present</option>
+                            <option value="Absent">Absent</option>
+                          </select>
+
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={draftScore}
+                              onChange={(e) =>
+                                setScoreDrafts((prev) => ({
+                                  ...prev,
+                                  [row.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Score"
+                              aria-label={`Mobile score for ${row.fullName}`}
+                              className="w-full px-2.5 py-2 text-xs font-mono text-center bg-black/40 border border-white/15 rounded-lg text-white tabular-nums"
+                            />
+                            {scoreChanged && (
+                              <button
+                                type="button"
+                                disabled={isSaving}
+                                onClick={() => handleUpdateRecord(row.id, { score: draftScore })}
+                                className="px-2.5 py-2 text-[11px] font-semibold text-slate-950 bg-amber-400 rounded-lg shrink-0"
+                              >
+                                Save
+                              </button>
+                            )}
+                            {isSaved && !scoreChanged && (
+                              <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Table Layout */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-white/10 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        <th className="py-3 px-4">Code</th>
+                        <th className="py-3 px-4">Participant</th>
+                        <th className="py-3 px-4">BHU Details</th>
+                        <th className="py-3 px-4">Track / Team</th>
+                        <th className="py-3 px-4">Attendance</th>
+                        <th className="py-3 px-4">Score (0–100)</th>
+                        {isSuperadmin && <th className="py-3 px-4 text-right">Actions</th>}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/10 text-xs">
+                      {ev.users.map((row) => {
+                        const draftScore = scoreDrafts[row.id] ?? row.score ?? '';
+                        const isSaving = savingId === row.id;
+                        const isSaved = savedId === row.id;
+                        const scoreChanged = draftScore !== (row.score ?? '');
+
+                        return (
+                          <tr key={row.id} className="hover:bg-white/[0.02]">
+                            <td className="py-3 px-4 font-mono font-semibold text-amber-300 whitespace-nowrap">
+                              {row.registrationCode}
+                            </td>
+                            <td className="py-3 px-4">
+                              <p className="font-semibold text-white">{row.fullName}</p>
+                              <p className="text-slate-400">{row.email}</p>
+                              <p className="text-slate-400 tabular-nums">{row.phone}</p>
+                            </td>
+                            <td className="py-3 px-4">
+                              <p className="font-mono text-slate-200">{row.enrollmentNo}</p>
+                              <p className="text-slate-400">{row.department}</p>
+                              <p className="text-slate-500">{row.courseYear}</p>
+                            </td>
+                            <td className="py-3 px-4 max-w-[240px]">
+                              {row.participationMode === 'Group' ? (
+                                <p className="text-violet-300">
+                                  Team {row.teamName}: {[row.fullName, ...row.teamMembers].join(', ')}
+                                </p>
+                              ) : (
+                                <p className="text-slate-400">Solo Entry</p>
+                              )}
+                              {row.entryDetails && (
+                                <p className="text-slate-300 mt-0.5">{row.entryDetails}</p>
+                              )}
+                              {row.accompaniment && (
+                                <p className="text-slate-400 mt-0.5">Accomp: {row.accompaniment}</p>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <select
+                                aria-label={`Attendance for ${row.fullName}`}
+                                value={row.attendance || 'Pending'}
+                                disabled={isSaving}
+                                onChange={(e) =>
+                                  handleUpdateRecord(row.id, {
+                                    attendance: e.target.value as 'Pending' | 'Present' | 'Absent',
+                                  })
+                                }
+                                className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg border bg-[#07070D] focus:outline-none ${
+                                  row.attendance === 'Present'
+                                    ? 'border-emerald-400/40 text-emerald-300'
+                                    : row.attendance === 'Absent'
+                                    ? 'border-rose-400/40 text-rose-300'
+                                    : 'border-white/15 text-slate-300'
+                                }`}
+                              >
+                                <option value="Pending">Pending</option>
+                                <option value="Present">Present</option>
+                                <option value="Absent">Absent</option>
+                              </select>
+                            </td>
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={draftScore}
+                                  onChange={(e) =>
+                                    setScoreDrafts((prev) => ({
+                                      ...prev,
+                                      [row.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="—"
+                                  aria-label={`Score for ${row.fullName}`}
+                                  className="w-16 px-2 py-1 text-xs font-mono text-center bg-black/40 border border-white/15 rounded-lg text-white tabular-nums focus:outline-none focus:border-amber-400"
+                                />
+                                {scoreChanged && (
+                                  <button
+                                    type="button"
+                                    disabled={isSaving}
+                                    onClick={() => handleUpdateRecord(row.id, { score: draftScore })}
+                                    className="px-2 py-1 text-[11px] font-semibold text-slate-950 bg-amber-400 rounded-md hover:bg-amber-300"
+                                  >
+                                    Save
+                                  </button>
+                                )}
+                                {isSaved && !scoreChanged && (
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                )}
+                              </div>
+                            </td>
+                            {isSuperadmin && (
+                              <td className="py-3 px-4 text-right whitespace-nowrap">
+                                {confirmDeleteId === row.id ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDelete(row.id)}
+                                      className="px-2 py-1 text-xs font-semibold text-white bg-rose-600 rounded-md hover:bg-rose-500"
+                                    >
+                                      Confirm
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteId(null)}
+                                      className="px-2 py-1 text-xs text-slate-300 hover:text-white"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(row.id)}
+                                    aria-label={`Delete registration ${row.registrationCode}`}
+                                    className="p-1.5 text-slate-500 hover:text-rose-400 rounded-md"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )}
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </section>
         ))}

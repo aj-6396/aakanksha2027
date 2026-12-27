@@ -275,7 +275,7 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
   const visibleTabs = tabs.filter((t) => (t.superOnly ? isSuperadmin : isSuperadmin || t.allowed !== false));
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6 sm:space-y-8">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-white/10">
         <div>
@@ -334,7 +334,7 @@ export function AdminPage({ initialRole = 'admin' }: { initialRole?: PortalRole 
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white/5 border border-white/10 rounded-2xl">
+      <div className="flex sm:flex-wrap items-center gap-1.5 p-1.5 bg-white/5 border border-white/10 rounded-2xl overflow-x-auto no-scrollbar">
         {visibleTabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;

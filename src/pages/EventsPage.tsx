@@ -181,8 +181,8 @@ export function EventsPage() {
       )}
 
       {/* Filter & Search Toolbar */}
-      <div className="stage-glass p-4 border border-white/10 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-1.5 p-1 bg-black/30 rounded-xl border border-white/10">
+      <div className="stage-glass p-3.5 sm:p-4 border border-white/10 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+        <div className="flex sm:flex-wrap items-center gap-1.5 p-1 bg-black/30 rounded-xl border border-white/10 overflow-x-auto no-scrollbar">
           {['All', ...EVENT_CATEGORIES.map((c) => c.name)].map((cat) => (
             <button
               key={cat}
@@ -217,7 +217,7 @@ export function EventsPage() {
             ))}
           </div>
 
-          <div className="relative min-w-[240px]">
+          <div className="relative w-full sm:min-w-[240px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"

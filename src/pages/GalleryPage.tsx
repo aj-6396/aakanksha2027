@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { SafeImage } from '../components/SafeImage';
 
@@ -61,9 +61,27 @@ export function GalleryPage() {
     setSelectedIndex((selectedIndex + 1) % GALLERY_ITEMS.length);
   };
 
+  useEffect(() => {
+    if (selectedIndex === null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedIndex(null);
+      else if (e.key === 'ArrowLeft') {
+        setSelectedIndex((prev) =>
+          prev === null ? null : (prev - 1 + GALLERY_ITEMS.length) % GALLERY_ITEMS.length
+        );
+      } else if (e.key === 'ArrowRight') {
+        setSelectedIndex((prev) =>
+          prev === null ? null : (prev + 1) % GALLERY_ITEMS.length
+        );
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedIndex]);
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-      <div className="space-y-3 max-w-2xl mb-10">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+      <div className="space-y-3 max-w-2xl mb-7 sm:mb-10">
         <p className="text-xs font-semibold text-amber-400 uppercase tracking-wider">
           Moments from Campus
         </p>
@@ -75,7 +93,7 @@ export function GalleryPage() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         {GALLERY_ITEMS.map((item, idx) => {
           const src = `/img/gallery/2027/${item.file}`;
           return (
@@ -101,14 +119,17 @@ export function GalleryPage() {
 
       {selectedSrc && selectedItem && (
         <div
-          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={selectedItem.caption}
+          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-4"
           onClick={() => setSelectedIndex(null)}
         >
           <button
             type="button"
             onClick={() => setSelectedIndex(null)}
             aria-label="Close photo preview"
-            className="absolute top-4 right-4 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
+            className="absolute top-3 right-3 sm:top-4 sm:right-4 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center z-10"
           >
             <X className="w-5 h-5" />
           </button>
@@ -120,24 +141,45 @@ export function GalleryPage() {
               showPrev();
             }}
             aria-label="Previous photo"
-            className="absolute left-4 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
+            className="hidden sm:flex absolute left-4 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white items-center justify-center"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
 
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex flex-col items-center gap-3 max-w-[88vw]"
+            className="flex flex-col items-center gap-3 max-w-[94vw] sm:max-w-[85vw]"
           >
             <img
               src={selectedSrc}
               alt={selectedItem.caption}
               referrerPolicy="no-referrer"
-              className="max-h-[82vh] max-w-[88vw] rounded-2xl border border-white/15 object-contain"
+              className="max-h-[72dvh] sm:max-h-[80vh] max-w-[94vw] sm:max-w-[85vw] rounded-2xl border border-white/15 object-contain"
             />
             <p className="text-xs sm:text-sm text-slate-200 text-center px-3 py-1 rounded-full bg-black/60 border border-white/10">
               {selectedItem.caption}
             </p>
+            <div className="flex sm:hidden items-center gap-4">
+              <button
+                type="button"
+                onClick={showPrev}
+                aria-label="Previous photo"
+                className="inline-flex items-center gap-1 px-4 py-2 rounded-full bg-white/15 text-xs font-semibold text-white"
+              >
+                <ChevronLeft className="w-4 h-4" /> Prev
+              </button>
+              <span className="text-[11px] text-slate-400 tabular-nums">
+                {selectedIndex! + 1} / {GALLERY_ITEMS.length}
+              </span>
+              <button
+                type="button"
+                onClick={showNext}
+                aria-label="Next photo"
+                className="inline-flex items-center gap-1 px-4 py-2 rounded-full bg-white/15 text-xs font-semibold text-white"
+              >
+                Next <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           <button
@@ -147,7 +189,7 @@ export function GalleryPage() {
               showNext();
             }}
             aria-label="Next photo"
-            className="absolute right-4 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
+            className="hidden sm:flex absolute right-4 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white items-center justify-center"
           >
             <ChevronRight className="w-5 h-5" />
           </button>

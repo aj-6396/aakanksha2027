@@ -131,8 +131,8 @@ export function HomePage() {
     <div className="overflow-x-hidden">
       {/* Hero Stage Section */}
       <section className="relative stage-grid-pattern">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-16 lg:pt-16 lg:pb-20">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-12 sm:pt-12 sm:pb-16 lg:pt-16 lg:pb-20">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
             <motion.div
               initial={{ opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
@@ -156,13 +156,13 @@ export function HomePage() {
               </div>
 
               <div className="space-y-3">
-                <h1 className="font-display text-5xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-white leading-[1.02]">
+                <h1 className="font-display text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-white leading-[1.04]">
                   AAKANKSHA{' '}
                   <span className="bg-gradient-to-r from-violet-400 via-fuchsia-400 to-amber-300 bg-clip-text text-transparent">
                     2027
                   </span>
                 </h1>
-                <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-xl">
+                <p className="text-sm sm:text-lg text-slate-300 leading-relaxed max-w-xl">
                   {settings.heroTagline} Explore{' '}
                   <span className="text-white font-semibold">
                     {events.length} solo & group competitions
@@ -172,10 +172,10 @@ export function HomePage() {
               </div>
 
               {/* Primary CTAs */}
-              <div className="flex flex-wrap items-center gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-1">
                 <Link
                   to="/events"
-                  className="inline-flex items-center gap-2 px-6 py-3.5 text-sm font-semibold text-slate-950 bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-300 rounded-xl hover:brightness-105 transition-all shadow-lg shadow-amber-500/20 whitespace-nowrap"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3 sm:py-3.5 text-sm font-semibold text-slate-950 bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-300 rounded-xl hover:brightness-105 transition-all shadow-lg shadow-amber-500/20 whitespace-nowrap"
                 >
                   <Sparkles className="w-4 h-4" />
                   Explore {events.length} Events
@@ -186,7 +186,7 @@ export function HomePage() {
                     href={settings.brochureUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 px-5 py-3.5 text-sm font-semibold text-white bg-white/10 border border-white/15 rounded-xl hover:bg-white/15 transition-colors whitespace-nowrap"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 sm:py-3.5 text-sm font-semibold text-white bg-white/10 border border-white/15 rounded-xl hover:bg-white/15 transition-colors whitespace-nowrap"
                   >
                     <FileText className="w-4 h-4 text-amber-300" />
                     Official Brochure (PDF)
@@ -196,7 +196,7 @@ export function HomePage() {
                   <button
                     type="button"
                     onClick={handleAddToHome}
-                    className="inline-flex items-center gap-2 px-5 py-3.5 text-sm font-semibold text-white bg-violet-500/20 border border-violet-400/40 rounded-xl hover:bg-violet-500/30 transition-colors whitespace-nowrap"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 sm:py-3.5 text-sm font-semibold text-white bg-violet-500/20 border border-violet-400/40 rounded-xl hover:bg-violet-500/30 transition-colors whitespace-nowrap"
                   >
                     <Download className="w-4 h-4 text-amber-300" />
                     Add to Home Screen
@@ -450,7 +450,7 @@ export function HomePage() {
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white/5 border border-white/10 rounded-xl self-start">
+              <div className="flex sm:flex-wrap items-center gap-1.5 p-1.5 bg-white/5 border border-white/10 rounded-xl max-w-full overflow-x-auto no-scrollbar self-start">
                 {[...EVENT_CATEGORIES.map((c) => c.name), 'All'].map((cat) => (
                   <button
                     key={cat}
@@ -550,7 +550,7 @@ export function HomePage() {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white/5 border border-white/10 rounded-xl self-start">
+            <div className="flex sm:flex-wrap items-center gap-1.5 p-1.5 bg-white/5 border border-white/10 rounded-xl max-w-full overflow-x-auto no-scrollbar self-start">
               {(
                 [
                   'Phase 1 (Prelims & Written)',
