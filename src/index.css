@@ -84,9 +84,16 @@
 }
 
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+  html,
   body {
     background: #ffffff !important;
-    color: #111827 !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
   header,
   footer,
@@ -95,12 +102,55 @@
   }
   .print-pass {
     background: #ffffff !important;
-    color: #111827 !important;
-    border: 2px solid #1e1b4b !important;
+    color: #0f172a !important;
+    border: 1.5px solid #cbd5e1 !important;
+    border-radius: 14px !important;
     box-shadow: none !important;
+    backdrop-filter: none !important;
   }
-  .print-pass * {
-    color: #111827 !important;
+  .print-pass-header {
+    background: #f8fafc !important;
+    border-bottom: 1.5px solid #cbd5e1 !important;
+  }
+  .print-pass h2,
+  .print-pass h3,
+  .print-pass p,
+  .print-pass span,
+  .print-pass li {
+    color: #0f172a !important;
+  }
+  .print-pass .print-muted,
+  .print-pass .print-subtext {
+    color: #475569 !important;
+  }
+  .print-pass .print-section-heading {
+    color: #312e81 !important;
+  }
+  .print-pass .print-section-box {
+    background: #f8fafc !important;
+    border: 1px solid #cbd5e1 !important;
+    break-inside: avoid;
+  }
+  .print-pass .print-subrow {
+    background: #ffffff !important;
+    border: 1px solid #e2e8f0 !important;
+  }
+  .print-pass .print-badge {
+    background: #e2e8f0 !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+  }
+  .print-pass .print-status-pill {
+    background: #ecfdf5 !important;
+    color: #065f46 !important;
+    border: 1px solid #6ee7b7 !important;
+  }
+  .print-pass .print-code-pill {
+    color: #312e81 !important;
+  }
+  .print-pass .print-logo-box {
+    background: #0f172a !important;
+    border-color: #334155 !important;
   }
 }
 

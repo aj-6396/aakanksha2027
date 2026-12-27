@@ -3,13 +3,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Calendar,
-  CheckCircle2,
   Clock,
   Lock,
   MapPin,
   Pencil,
   Plus,
-  Printer,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -19,27 +17,10 @@ import { SafeImage } from '../components/SafeImage';
 import { TurnstileWidget } from '../components/TurnstileWidget';
 import { useOrganizerAuth } from '../context/OrganizerAuthContext';
 import { EventEditModal } from '../components/InlineEditModals';
-
-interface RegistrationReceipt {
-  registrationCode: string;
-  eventSlug: string;
-  eventTitle: string;
-  category: string;
-  scheduleDate: string;
-  scheduleTime: string;
-  venue: string;
-  fullName: string;
-  email: string;
-  enrollmentNo: string;
-  department: string;
-  courseYear: string;
-  participationMode: 'Solo' | 'Group';
-  teamName: string;
-  teamMembers: string[];
-  entryDetails: string;
-  accompaniment: string;
-  createdAt: string;
-}
+import {
+  RegistrationConfirmationSlip,
+  type RegistrationReceipt,
+} from '../components/RegistrationConfirmationSlip';
 
 export function EventRegistrationPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -271,170 +252,96 @@ export function EventRegistrationPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-        {/* Left Column: Event Details & Rules */}
-        <aside className="no-print lg:col-span-5 space-y-6">
-          <div className="border border-white/10 rounded-2xl bg-[#0D0E1B] overflow-hidden">
-            <div className="relative aspect-[16/10] w-full bg-[#131426]">
-              <SafeImage
-                src={event.image}
-                alt={event.title}
-                className="w-full h-full object-cover"
-                fallbackLabel={event.title}
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#0D0E1B] via-transparent to-transparent" />
-            </div>
-            <div className="p-6 space-y-4">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                <span className="font-mono text-violet-300">{event.code}</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-semibold text-amber-300">{event.category}</span>
-                <span aria-hidden="true">·</span>
-                <span>{event.participationType} Event</span>
+      {receipt ? (
+        <div className="max-w-4xl mx-auto">
+          <RegistrationConfirmationSlip receipt={receipt} event={event} />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+          {/* Left Column: Event Details & Rules */}
+          <aside className="no-print lg:col-span-5 space-y-6">
+            <div className="border border-white/10 rounded-2xl bg-[#0D0E1B] overflow-hidden">
+              <div className="relative aspect-[16/10] w-full bg-[#131426]">
+                <SafeImage
+                  src={event.image}
+                  alt={event.title}
+                  className="w-full h-full object-cover"
+                  fallbackLabel={event.title}
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0D0E1B] via-transparent to-transparent" />
               </div>
-
-              <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                {event.title}
-              </h1>
-              <p className="text-sm text-slate-300 leading-relaxed">{event.shortDescription}</p>
-
-              <div className="pt-4 border-t border-white/10 space-y-2.5 text-xs text-slate-300">
-                <div className="flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
-                  <span>
-                    {event.scheduleDate} · {event.phase}
-                  </span>
+              <div className="p-6 space-y-4">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                  <span className="font-mono text-violet-300">{event.code}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-semibold text-amber-300">{event.category}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{event.participationType} Event</span>
                 </div>
-                {event.allottedMinutes !== null && (
+
+                <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                  {event.title}
+                </h1>
+                <p className="text-sm text-slate-300 leading-relaxed">{event.shortDescription}</p>
+
+                <div className="pt-4 border-t border-white/10 space-y-2.5 text-xs text-slate-300">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>
+                      {event.scheduleDate} · {event.phase}
+                    </span>
+                  </div>
+                  {event.allottedMinutes !== null && (
+                    <div className="flex items-center gap-2 tabular-nums">
+                      <Clock className="w-4 h-4 text-fuchsia-400 shrink-0" />
+                      <span>Allotted Time: {event.allottedMinutes} minutes max</span>
+                    </div>
+                  )}
+                  <div className="flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-violet-400 shrink-0" />
+                    <span>{event.venue}</span>
+                  </div>
                   <div className="flex items-center gap-2 tabular-nums">
-                    <Clock className="w-4 h-4 text-fuchsia-400 shrink-0" />
-                    <span>Allotted Time: {event.allottedMinutes} minutes max</span>
+                    <Users className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>
+                      {event.minTeamSize === event.maxTeamSize
+                        ? `${event.minTeamSize} participant${event.minTeamSize > 1 ? 's' : ''}`
+                        : `${event.minTeamSize}–${event.maxTeamSize} participants`}
+                      {event.maxAccompanists > 0 ? ` (+ up to ${event.maxAccompanists} accompanists)` : ''}
+                    </span>
                   </div>
-                )}
-                <div className="flex items-center gap-2">
-                  <MapPin className="w-4 h-4 text-violet-400 shrink-0" />
-                  <span>{event.venue}</span>
-                </div>
-                <div className="flex items-center gap-2 tabular-nums">
-                  <Users className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>
-                    {event.minTeamSize === event.maxTeamSize
-                      ? `${event.minTeamSize} participant${event.minTeamSize > 1 ? 's' : ''}`
-                      : `${event.minTeamSize}–${event.maxTeamSize} participants`}
-                    {event.maxAccompanists > 0 ? ` (+ up to ${event.maxAccompanists} accompanists)` : ''}
-                  </span>
                 </div>
               </div>
             </div>
-          </div>
 
-          <div className="stage-glass border border-white/10 rounded-2xl p-6 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-base font-bold text-white">
-                Guiding Rules & Evaluation
-              </h2>
-              {editMode && (
-                <button
-                  type="button"
-                  onClick={() => setShowEditModal(true)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-fuchsia-200 bg-fuchsia-500/20 border border-fuchsia-400/35 rounded-lg hover:bg-fuchsia-500/30"
-                >
-                  <Pencil className="w-3 h-3" /> Edit Event
-                </button>
-              )}
-            </div>
-            <ol className="space-y-2.5 text-sm text-slate-300 list-decimal list-inside">
-              {event.rules.map((rule, idx) => (
-                <li key={idx} className="leading-relaxed">
-                  {rule}
-                </li>
-              ))}
-            </ol>
-          </div>
-        </aside>
-
-        {/* Right Column: Registration Form OR Confirmation Receipt */}
-        <section className="lg:col-span-7 space-y-6">
-          {receipt ? (
-            <div className="print-pass stage-glass border border-white/15 rounded-2xl p-6 sm:p-8 space-y-6">
-              <div className="flex items-start gap-3">
-                <CheckCircle2 className="w-7 h-7 text-emerald-400 shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-xs font-semibold text-emerald-300 uppercase tracking-wider">
-                    Registration Confirmed
-                  </p>
-                  <h2 className="font-display text-2xl font-bold text-white mt-0.5">
-                    You are registered for {receipt.eventTitle}
-                  </h2>
-                  <p className="text-sm text-slate-300 mt-1">
-                    Your entry has been saved for AAKANKSHA 2027. Bring your valid BHU Student ID / passbook 30 minutes prior to your round.
-                  </p>
-                </div>
-              </div>
-
-              <div className="p-5 rounded-xl bg-black/35 border border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                <div>
-                  <p className="text-xs text-slate-400">Registration Code</p>
-                  <p className="font-mono text-base font-semibold text-amber-300 tabular-nums mt-0.5">
-                    {receipt.registrationCode}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs text-slate-400">BHU Enrollment No.</p>
-                  <p className="font-mono text-sm font-medium text-white mt-0.5">
-                    {receipt.enrollmentNo}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs text-slate-400">Participant / Lead</p>
-                  <p className="font-medium text-white mt-0.5">{receipt.fullName}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-slate-400">Department & Course</p>
-                  <p className="text-slate-200 mt-0.5">
-                    {receipt.department} · {receipt.courseYear}
-                  </p>
-                </div>
-                <div className="sm:col-span-2">
-                  <p className="text-xs text-slate-400">Schedule & Venue</p>
-                  <p className="text-slate-200 mt-0.5">
-                    {receipt.scheduleDate} · {receipt.venue}
-                  </p>
-                </div>
-                {receipt.participationMode === 'Group' && (
-                  <div className="sm:col-span-2 pt-2 border-t border-white/10">
-                    <p className="text-xs text-slate-400">Team Details ({receipt.teamName})</p>
-                    <p className="text-slate-200 mt-0.5">
-                      {[receipt.fullName, ...receipt.teamMembers].join(', ')}
-                    </p>
-                  </div>
-                )}
-                {receipt.accompaniment && (
-                  <div className="sm:col-span-2 pt-2 border-t border-white/10">
-                    <p className="text-xs text-slate-400">Accompanists</p>
-                    <p className="text-slate-200 mt-0.5">{receipt.accompaniment}</p>
-                  </div>
+            <div className="stage-glass border border-white/10 rounded-2xl p-6 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-base font-bold text-white">
+                  Guiding Rules & Evaluation
+                </h2>
+                {editMode && (
+                  <button
+                    type="button"
+                    onClick={() => setShowEditModal(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-fuchsia-200 bg-fuchsia-500/20 border border-fuchsia-400/35 rounded-lg hover:bg-fuchsia-500/30"
+                  >
+                    <Pencil className="w-3 h-3" /> Edit Event
+                  </button>
                 )}
               </div>
-
-              <div className="no-print flex flex-wrap items-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-950 bg-amber-400 rounded-xl hover:bg-amber-300 transition-colors"
-                >
-                  <Printer className="w-4 h-4" />
-                  Print Confirmation
-                </button>
-                <Link
-                  to="/events"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-violet-600 rounded-xl hover:bg-violet-500 transition-colors"
-                >
-                  Register for Another Event
-                </Link>
-              </div>
+              <ol className="space-y-2.5 text-sm text-slate-300 list-decimal list-inside">
+                {event.rules.map((rule, idx) => (
+                  <li key={idx} className="leading-relaxed">
+                    {rule}
+                  </li>
+                ))}
+              </ol>
             </div>
-          ) : !isOpen ? (
+          </aside>
+
+          {/* Right Column: Registration Form */}
+          <section className="lg:col-span-7 space-y-6">
+            {!isOpen ? (
             <div className="stage-glass border border-rose-400/30 rounded-2xl p-8 text-center space-y-4">
               <Lock className="w-10 h-10 text-rose-400 mx-auto" />
               <h2 className="font-display text-2xl font-bold text-white">
@@ -784,10 +691,11 @@ export function EventRegistrationPage() {
               >
                 {submitting ? 'Submitting Registration...' : `Complete Registration for ${event.title}`}
               </button>
-            </form>
-          )}
-        </section>
-      </div>
+              </form>
+            )}
+          </section>
+        </div>
+      )}
 
       {showEditModal && (
         <EventEditModal event={event} onClose={() => setShowEditModal(false)} />
