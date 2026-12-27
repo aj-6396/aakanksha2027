@@ -1437,7 +1437,14 @@ describe('Phase 1 Security & Access Controls', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const targetUrl = String(input);
       if (targetUrl === process.env.GOOGLE_DRIVE_WEBHOOK_URL) {
-        capturedDrivePayload = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+        const parsed = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+        if (parsed.action === 'download') {
+          return new Response(
+            JSON.stringify({ ok: true, base64Data: validJpegBase64, mimeType: 'image/jpeg' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        capturedDrivePayload = parsed;
         return new Response(
           JSON.stringify({
             ok: true,
@@ -1449,6 +1456,15 @@ describe('Phase 1 Security & Access Controls', () => {
       }
       throw new Error(`Unexpected fetch in test: ${targetUrl}`);
     });
+
+    const adminLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
+      body: {
+        email: 'coord@bhu.ac.in',
+        password: 'CoordSecurePass!2027',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(adminLogin.status).toBe(200);
 
     try {
       const okRes = await sendAppRequest(app, 'POST', '/api/registrations', {
@@ -1469,43 +1485,52 @@ describe('Phase 1 Security & Access Controls', () => {
       expect(String(capturedDrivePayload!.filename)).toMatch(
         /^Ananya_Mishra_452189_AAK27-MSC01-[A-Z0-9]+\.jpg$/
       );
+
+      // Temporary Supabase Storage object automatically removed once Drive save succeeds
+      expect(mockState.storageObjects.size).toBe(0);
+
+      const savedRow = mockState.registrations.find(
+        (r) => r.email === 'ananya.face@bhu.ac.in'
+      ) as { id: number; photo_storage_path: string; drive_file_id: string };
+      expect(savedRow).toBeDefined();
+      expect(savedRow.photo_storage_path).toBe('');
+      expect(savedRow.drive_file_id).toBe('drive-file-123');
+
+      // Unauthenticated download rejected
+      expect(
+        (await sendAppRequest(app, 'GET', `/api/admin/registrations/${savedRow.id}/photo`)).status
+      ).toBe(401);
+
+      // ?mode=url returns direct Drive download link
+      const driveMetaRes = await sendAppRequest(
+        app,
+        'GET',
+        `/api/admin/registrations/${savedRow.id}/photo?mode=url`,
+        { headers: { Authorization: `Bearer ${adminLogin.body.token}` } }
+      );
+      expect(driveMetaRes.status).toBe(200);
+      expect(driveMetaRes.body.source).toBe('drive');
+      expect(driveMetaRes.body.directUrl).toBe(
+        'https://drive.google.com/uc?export=download&id=drive-file-123'
+      );
+
+      // Regular organizer downloads photo from Drive named after participant
+      const dlRes = await sendAppRequest(
+        app,
+        'GET',
+        `/api/admin/registrations/${savedRow.id}/photo`,
+        { headers: { Authorization: `Bearer ${adminLogin.body.token}` } }
+      );
+      expect(dlRes.status).toBe(200);
+      expect(dlRes.headers['content-type']).toBe('image/jpeg');
+      expect(String(dlRes.headers['content-disposition'])).toMatch(
+        /^attachment; filename="Ananya_Mishra_452189_AAK27-MSC01-[A-Z0-9]+\.jpg"$/
+      );
     } finally {
       fetchSpy.mockRestore();
       delete process.env.GOOGLE_DRIVE_WEBHOOK_URL;
       delete process.env.GOOGLE_DRIVE_WEBHOOK_SECRET;
     }
-
-    const savedRow = mockState.registrations.find((r) => r.email === 'ananya.face@bhu.ac.in') as {
-      id: number;
-    };
-    expect(savedRow).toBeDefined();
-
-    // Unauthenticated download rejected
-    expect(
-      (await sendAppRequest(app, 'GET', `/api/admin/registrations/${savedRow.id}/photo`)).status
-    ).toBe(401);
-
-    // Regular organizer downloads photo named after participant
-    const adminLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
-      body: {
-        email: 'coord@bhu.ac.in',
-        password: 'CoordSecurePass!2027',
-        turnstileToken: 'ok-token',
-      },
-    });
-    expect(adminLogin.status).toBe(200);
-
-    const dlRes = await sendAppRequest(
-      app,
-      'GET',
-      `/api/admin/registrations/${savedRow.id}/photo`,
-      { headers: { Authorization: `Bearer ${adminLogin.body.token}` } }
-    );
-    expect(dlRes.status).toBe(200);
-    expect(dlRes.headers['content-type']).toBe('image/jpeg');
-    expect(String(dlRes.headers['content-disposition'])).toMatch(
-      /^attachment; filename="Ananya_Mishra_452189_AAK27-MSC01-[A-Z0-9]+\.jpg"$/
-    );
 
     // Direct signed upload handles >4 MB uncompressed original photo without compressing it
     const largeRawJpeg = Buffer.concat([
@@ -1544,6 +1569,16 @@ describe('Phase 1 Security & Access Controls', () => {
     const riyaRow = mockState.registrations.find((r) => r.email === 'riya.face@bhu.ac.in') as {
       id: number;
     };
+    const riyaUrlRes = await sendAppRequest(
+      app,
+      'GET',
+      `/api/admin/registrations/${riyaRow.id}/photo?mode=url`,
+      { headers: { Authorization: `Bearer ${adminLogin.body.token}` } }
+    );
+    expect(riyaUrlRes.status).toBe(200);
+    expect(riyaUrlRes.body.source).toBe('storage');
+    expect(String(riyaUrlRes.body.url)).toMatch(/^https:\/\/mock-storage\.local\/dl\//);
+
     const riyaDlRes = await sendAppRequest(
       app,
       'GET',

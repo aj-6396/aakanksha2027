@@ -106,28 +106,70 @@ export function AdminRegistrationsTab({
   const handleDownloadPhoto = async (row: RegistrationRecord) => {
     setDownloadingPhotoId(row.id);
     onError(null);
-    try {
-      const res = await fetch(`/api/admin/registrations/${row.id}/photo`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.status === 401) return onAuthExpired();
-      if (!res.ok) {
-        const errData = (await res.json().catch(() => ({}))) as { error?: string };
-        return onError(errData.error || `Could not download photo for ${row.fullName}.`);
-      }
-      const blob = await res.blob();
-      const cd = res.headers.get('content-disposition') || '';
-      const match = cd.match(/filename="([^"]+)"/i);
-      const safeFallback = `${row.fullName.replace(/[^a-zA-Z0-9]+/g, '_')}_${row.enrollmentNo}_${row.registrationCode}.jpg`;
-      const filename = match?.[1] || safeFallback;
-      const url = URL.createObjectURL(blob);
+    const triggerDirectAnchor = (href: string, downloadName: string, external = false) => {
       const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = filename;
+      anchor.href = href;
+      if (external) {
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+      } else {
+        anchor.download = downloadName;
+      }
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      URL.revokeObjectURL(url);
+    };
+
+    try {
+      const modeRes = await fetch(`/api/admin/registrations/${row.id}/photo?mode=url`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (modeRes.status === 401) return onAuthExpired();
+      if (!modeRes.ok) {
+        const errData = (await modeRes.json().catch(() => ({}))) as { error?: string };
+        return onError(errData.error || `Could not download photo for ${row.fullName}.`);
+      }
+
+      const meta = (await modeRes.json()) as {
+        source?: 'storage' | 'drive';
+        url?: string;
+        directUrl?: string;
+        viewUrl?: string;
+        filename?: string;
+      };
+
+      // Supabase direct signed URL bypasses Vercel's 4.5 MB limit completely
+      if (meta.source === 'storage' && meta.url) {
+        triggerDirectAnchor(meta.url, meta.filename || 'photo.jpg', false);
+        return;
+      }
+
+      // Google Drive item: stream via proxy when <= 4 MB (with participant filename), else fall back to direct Drive download
+      const binRes = await fetch(`/api/admin/registrations/${row.id}/photo`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (binRes.status === 401) return onAuthExpired();
+      if (binRes.ok) {
+        const blob = await binRes.blob();
+        const cd = binRes.headers.get('content-disposition') || '';
+        const match = cd.match(/filename="([^"]+)"/i);
+        const safeFallback =
+          meta.filename ||
+          `${row.fullName.replace(/[^a-zA-Z0-9]+/g, '_')}_${row.enrollmentNo}_${row.registrationCode}.jpg`;
+        const url = URL.createObjectURL(blob);
+        triggerDirectAnchor(url, match?.[1] || safeFallback, false);
+        URL.revokeObjectURL(url);
+        return;
+      }
+
+      const fallbackDrive = meta.directUrl || meta.viewUrl || row.driveFileUrl;
+      if (fallbackDrive) {
+        triggerDirectAnchor(fallbackDrive, meta.filename || 'photo.jpg', true);
+        return;
+      }
+
+      const errData = (await binRes.json().catch(() => ({}))) as { error?: string };
+      onError(errData.error || `Could not download photo for ${row.fullName}.`);
     } catch {
       onError('Network error while downloading photo.');
     } finally {

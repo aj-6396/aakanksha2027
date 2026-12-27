@@ -48,6 +48,7 @@ import {
   buildParticipantPhotoFilename,
   detectImageType,
   downloadPhotoFromGoogleDrive,
+  getGoogleDriveDirectDownloadUrl,
   isGoogleDriveConfigured,
   uploadPhotoToGoogleDrive,
 } from './drive.ts';
@@ -615,6 +616,11 @@ export function createApiApp() {
           if (driveRes) {
             driveFileId = driveRes.fileId;
             driveFileUrl = driveRes.webViewLink;
+            // Remove temporary Supabase Storage hop immediately once Google Drive confirms save
+            if (photoStoragePath && storageBucket?.remove) {
+              await storageBucket.remove([photoStoragePath]).catch(() => undefined);
+              photoStoragePath = '';
+            }
           }
         } catch (err) {
           if (photoStoragePath && !uploadedDirectly && storageBucket?.remove) {
@@ -1235,7 +1241,7 @@ export function createApiApp() {
     const { data, error } = await supabaseAdmin
       .from('registrations')
       .select(
-        'id, registration_code, category, full_name, enrollment_no, photo_storage_path, drive_file_id'
+        'id, registration_code, category, full_name, enrollment_no, photo_storage_path, drive_file_id, drive_file_url'
       )
       .eq('id', id)
       .maybeSingle();
@@ -1252,6 +1258,7 @@ export function createApiApp() {
       enrollment_no: string;
       photo_storage_path?: string;
       drive_file_id?: string;
+      drive_file_url?: string;
     };
 
     if (!isOrganizerCategoryAllowed(actor, row.category)) {
@@ -1262,6 +1269,52 @@ export function createApiApp() {
 
     if (!row.photo_storage_path && !row.drive_file_id) {
       return res.status(404).json({ error: 'No uploaded photo found for this registration.' });
+    }
+
+    const pathExt = row.photo_storage_path?.split('.').pop()?.toLowerCase() || 'jpg';
+    const fallbackFilename = buildParticipantPhotoFilename(
+      row.full_name,
+      row.enrollment_no,
+      row.registration_code,
+      pathExt
+    );
+
+    if (req.query.mode === 'url') {
+      if (row.photo_storage_path && supabaseAdmin.storage?.from('face-of-the-fest')?.createSignedUrl) {
+        const { data: signed, error: signErr } = await supabaseAdmin.storage
+          .from('face-of-the-fest')
+          .createSignedUrl(row.photo_storage_path, 120, { download: fallbackFilename });
+        if (!signErr && signed?.signedUrl) {
+          await writeAuditLog(supabaseAdmin, {
+            req,
+            actor,
+            action: 'registration.download_photo',
+            targetType: 'registration',
+            targetId: String(row.id),
+            details: {
+              registrationCode: row.registration_code,
+              filename: fallbackFilename,
+              source: 'storage_signed_url',
+            },
+          });
+          return res.json({
+            source: 'storage',
+            url: signed.signedUrl,
+            filename: fallbackFilename,
+          });
+        }
+      }
+
+      if (row.drive_file_id) {
+        return res.json({
+          source: 'drive',
+          directUrl: getGoogleDriveDirectDownloadUrl(row.drive_file_id),
+          viewUrl: row.drive_file_url || '',
+          filename: fallbackFilename,
+        });
+      }
+
+      return res.status(404).json({ error: 'Photo download link unavailable.' });
     }
 
     let fileBuffer: Buffer | null = null;
@@ -1280,7 +1333,31 @@ export function createApiApp() {
     }
 
     if (!fileBuffer || fileBuffer.length === 0) {
-      return res.status(404).json({ error: 'Photo file is unavailable in storage.' });
+      return res.status(404).json({
+        error: 'Photo file is unavailable in proxy storage.',
+        ...(row.drive_file_id ? { directUrl: getGoogleDriveDirectDownloadUrl(row.drive_file_id) } : {}),
+      });
+    }
+
+    // Prevent hitting Vercel's 4.5 MB serverless function response payload limit
+    if (
+      fileBuffer.length > 4_100_000 &&
+      (process.env.VERCEL === '1' || process.env.VERCEL === 'true')
+    ) {
+      if (row.photo_storage_path && supabaseAdmin.storage?.from('face-of-the-fest')?.createSignedUrl) {
+        const { data: signed } = await supabaseAdmin.storage
+          .from('face-of-the-fest')
+          .createSignedUrl(row.photo_storage_path, 120, { download: fallbackFilename });
+        if (signed?.signedUrl) {
+          return res.redirect(302, signed.signedUrl);
+        }
+      }
+      if (row.drive_file_id) {
+        return res.status(413).json({
+          error: 'Original photo exceeds 4 MB proxy limit; open direct Google Drive download.',
+          directUrl: getGoogleDriveDirectDownloadUrl(row.drive_file_id),
+        });
+      }
     }
 
     const detected = detectImageType(fileBuffer) || { mimeType: 'image/jpeg', ext: 'jpg' };

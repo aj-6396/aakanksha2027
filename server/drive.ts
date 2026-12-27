@@ -196,9 +196,37 @@ export async function uploadPhotoToGoogleDrive(params: {
   return null;
 }
 
+export function getGoogleDriveDirectDownloadUrl(fileId: string): string {
+  return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`;
+}
+
 export async function downloadPhotoFromGoogleDrive(fileId: string): Promise<Buffer | null> {
+  if (!fileId) return null;
+
+  const webhookUrl = process.env.GOOGLE_DRIVE_WEBHOOK_URL?.trim();
+  if (webhookUrl) {
+    try {
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        redirect: 'follow',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'download',
+          secret: process.env.GOOGLE_DRIVE_WEBHOOK_SECRET?.trim() || '',
+          fileId,
+        }),
+      });
+      const text = await res.text();
+      const parsed = JSON.parse(text) as { ok?: boolean; base64Data?: string };
+      if (res.ok && parsed.ok && typeof parsed.base64Data === 'string' && parsed.base64Data) {
+        return Buffer.from(parsed.base64Data, 'base64');
+      }
+    } catch {
+      // Fallback to OAuth2 if configured
+    }
+  }
+
   if (
-    !fileId ||
     !process.env.GOOGLE_DRIVE_CLIENT_ID?.trim() ||
     !process.env.GOOGLE_DRIVE_CLIENT_SECRET?.trim() ||
     !process.env.GOOGLE_DRIVE_REFRESH_TOKEN?.trim()
