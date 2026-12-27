@@ -18,6 +18,7 @@ import {
   serializeAnnouncement,
   serializeEvent,
   serializeOrganizer,
+  serializePublicTeamMember,
   serializeRegistration,
   serializeSiteSettings,
   serializeSponsor,
@@ -612,14 +613,14 @@ export function createApiApp() {
     }
     const { data, error } = await supabasePublic
       .from('team_members_public')
-      .select('id, group_type, name, role, dept, image, email, phone, instagram, linkedin, show_phone, sort_order')
+      .select('id, group_type, name, role, dept, image, email, phone, instagram, linkedin, sort_order')
       .order('sort_order', { ascending: true })
       .order('id', { ascending: true });
 
     if (error) {
       return res.status(500).json({ error: 'Unable to load organizing committee.' });
     }
-    const serialized = ((data || []) as TeamRow[]).map((row) => serializeTeamMember(row, false));
+    const serialized = ((data || []) as TeamRow[]).map((row) => serializePublicTeamMember(row));
     return res.json({
       leadership: serialized.filter((m) => m.groupType === 'leadership'),
       advisors: serialized.filter((m) => m.groupType === 'advisors'),

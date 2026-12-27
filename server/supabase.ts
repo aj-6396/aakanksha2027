@@ -201,6 +201,23 @@ export function serializeTeamMember(row: TeamRow, includePrivatePhone = false) {
   };
 }
 
+/** Serializer for rows read from team_members_public, where Postgres has already masked hidden phones. */
+export function serializePublicTeamMember(row: TeamRow) {
+  return {
+    id: row.id,
+    groupType: row.group_type,
+    name: row.name,
+    role: row.role,
+    dept: row.dept,
+    image: row.image,
+    email: row.email,
+    phone: row.phone || '',
+    instagram: row.instagram,
+    linkedin: row.linkedin,
+    sortOrder: row.sort_order,
+  };
+}
+
 export interface OrganizerRow {
   user_id: string;
   email: string;

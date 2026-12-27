@@ -1,0 +1,974 @@
+import { EventEmitter } from 'events';
+import { PassThrough } from 'stream';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+type TableName =
+  | 'events'
+  | 'registrations'
+  | 'announcements'
+  | 'team_members'
+  | 'team_members_public'
+  | 'sponsors'
+  | 'site_settings'
+  | 'contact_messages'
+  | 'organizers'
+  | 'audit_logs'
+  | 'email_verifications'
+  | 'rate_limits';
+
+interface MockDbState {
+  events: Record<string, unknown>[];
+  registrations: Record<string, unknown>[];
+  announcements: Record<string, unknown>[];
+  team_members: Record<string, unknown>[];
+  sponsors: Record<string, unknown>[];
+  site_settings: Record<string, unknown>[];
+  contact_messages: Record<string, unknown>[];
+  organizers: Record<string, unknown>[];
+  audit_logs: Record<string, unknown>[];
+  email_verifications: Record<string, unknown>[];
+  rate_limits: Map<string, { count: number; reset_at: number }>;
+  passwords: Map<string, string>;
+  sentEmails: { to: string; code: string; eventTitle: string }[];
+  invitedEmails: { email: string; redirectTo?: string }[];
+  signedOutUserIds: string[];
+  bannedUsers: Map<string, string>;
+  turnstileShouldPass: boolean;
+  nextIds: Record<string, number>;
+}
+
+const mockState = vi.hoisted((): MockDbState => ({
+  events: [],
+  registrations: [],
+  announcements: [],
+  team_members: [],
+  sponsors: [],
+  site_settings: [],
+  contact_messages: [],
+  organizers: [],
+  audit_logs: [],
+  email_verifications: [],
+  rate_limits: new Map(),
+  passwords: new Map(),
+  sentEmails: [],
+  invitedEmails: [],
+  signedOutUserIds: [],
+  bannedUsers: new Map(),
+  turnstileShouldPass: true,
+  nextIds: {
+    registrations: 100,
+    announcements: 100,
+    team_members: 100,
+    sponsors: 100,
+    contact_messages: 100,
+    audit_logs: 100,
+    email_verifications: 100,
+  },
+}));
+
+function getTableRows(table: TableName): Record<string, unknown>[] {
+  if (table === 'team_members_public') {
+    return mockState.team_members.map((row) => ({
+      id: row.id,
+      group_type: row.group_type,
+      name: row.name,
+      role: row.role,
+      dept: row.dept,
+      image: row.image,
+      email: row.email,
+      phone: row.show_phone ? row.phone : '',
+      instagram: row.instagram,
+      linkedin: row.linkedin,
+      sort_order: row.sort_order,
+    }));
+  }
+  return (mockState as unknown as Record<string, Record<string, unknown>[]>)[table] || [];
+}
+
+function setTableRows(table: TableName, rows: Record<string, unknown>[]) {
+  (mockState as unknown as Record<string, Record<string, unknown>[]>)[table] = rows;
+}
+
+function createQueryBuilder(table: TableName) {
+  let op: 'select' | 'insert' | 'update' | 'upsert' | 'delete' = 'select';
+  let payload: Record<string, unknown> | Record<string, unknown>[] | null = null;
+  let headOnly = false;
+  let wantCount = false;
+  let wantSingle = false;
+  let wantMaybeSingle = false;
+  let limitVal: number | null = null;
+  let rangeVal: [number, number] | null = null;
+  const orderBys: { col: string; asc: boolean }[] = [];
+  const filters: ((row: Record<string, unknown>) => boolean)[] = [];
+
+  const run = async () => {
+    let rows = getTableRows(table);
+
+    if (op === 'insert' && payload) {
+      const items = Array.isArray(payload) ? payload : [payload];
+      const inserted = items.map((item) => {
+        const nextId = (mockState.nextIds[table] ?? 1) + 1;
+        mockState.nextIds[table] = nextId;
+        const copy: Record<string, unknown> = {
+          id: item.id ?? nextId,
+          created_at: item.created_at ?? new Date().toISOString(),
+          ...item,
+        };
+        rows.push(copy);
+        return copy;
+      });
+      return formatResult(inserted);
+    }
+
+    if (op === 'upsert' && payload) {
+      const items = Array.isArray(payload) ? payload : [payload];
+      const upserted: Record<string, unknown>[] = [];
+      for (const item of items) {
+        const keyCol = table === 'organizers' ? 'user_id' : 'id';
+        const idx = rows.findIndex((r) => r[keyCol] === item[keyCol]);
+        if (idx >= 0) {
+          rows[idx] = { ...rows[idx], ...item };
+          upserted.push(rows[idx]);
+        } else {
+          const copy = { created_at: new Date().toISOString(), ...item };
+          rows.push(copy);
+          upserted.push(copy);
+        }
+      }
+      return formatResult(upserted);
+    }
+
+    let matched = rows.filter((r) => filters.every((fn) => fn(r)));
+
+    if (op === 'update' && payload) {
+      const updatedRows: Record<string, unknown>[] = [];
+      for (const row of matched) {
+        Object.assign(row, payload);
+        updatedRows.push({ ...row });
+      }
+      return formatResult(updatedRows);
+    }
+
+    if (op === 'delete') {
+      const remaining = rows.filter((r) => !filters.every((fn) => fn(r)));
+      setTableRows(table, remaining);
+      return formatResult(matched);
+    }
+
+    // select
+    matched = [...matched];
+    for (let i = orderBys.length - 1; i >= 0; i -= 1) {
+      const { col, asc } = orderBys[i];
+      matched.sort((a, b) => {
+        const va = a[col];
+        const vb = b[col];
+        if (va === vb) return 0;
+        if (va === undefined || va === null) return 1;
+        if (vb === undefined || vb === null) return -1;
+        return (va < vb ? -1 : 1) * (asc ? 1 : -1);
+      });
+    }
+
+    const totalCount = matched.length;
+    if (rangeVal) {
+      matched = matched.slice(rangeVal[0], rangeVal[1] + 1);
+    } else if (limitVal !== null) {
+      matched = matched.slice(0, limitVal);
+    }
+
+    if (headOnly) {
+      return { data: null, count: totalCount, error: null };
+    }
+    return formatResult(matched, wantCount ? totalCount : undefined);
+  };
+
+  function formatResult(resultRows: Record<string, unknown>[], countVal?: number) {
+    if (wantSingle) {
+      if (resultRows.length === 0) {
+        return { data: null, count: countVal ?? null, error: { message: 'Row not found' } };
+      }
+      return { data: resultRows[0], count: countVal ?? null, error: null };
+    }
+    if (wantMaybeSingle) {
+      return { data: resultRows[0] ?? null, count: countVal ?? null, error: null };
+    }
+    return { data: resultRows, count: countVal ?? resultRows.length, error: null };
+  }
+
+  const builder: Record<string, unknown> = {
+    select: (_cols?: string, opts?: { count?: string; head?: boolean }) => {
+      if (opts?.head) headOnly = true;
+      if (opts?.count === 'exact') wantCount = true;
+      return builder;
+    },
+    insert: (data: Record<string, unknown> | Record<string, unknown>[]) => {
+      op = 'insert';
+      payload = data;
+      return builder;
+    },
+    update: (data: Record<string, unknown>) => {
+      op = 'update';
+      payload = data;
+      return builder;
+    },
+    upsert: (data: Record<string, unknown> | Record<string, unknown>[]) => {
+      op = 'upsert';
+      payload = data;
+      return builder;
+    },
+    delete: () => {
+      op = 'delete';
+      return builder;
+    },
+    eq: (col: string, val: unknown) => {
+      filters.push((r) => r[col] === val);
+      return builder;
+    },
+    neq: (col: string, val: unknown) => {
+      filters.push((r) => r[col] !== val);
+      return builder;
+    },
+    is: (col: string, val: unknown) => {
+      filters.push((r) => (r[col] ?? null) === val);
+      return builder;
+    },
+    or: () => builder,
+    order: (col: string, opts?: { ascending?: boolean }) => {
+      orderBys.push({ col, asc: opts?.ascending !== false });
+      return builder;
+    },
+    limit: (n: number) => {
+      limitVal = n;
+      return builder;
+    },
+    range: (from: number, to: number) => {
+      rangeVal = [from, to];
+      return builder;
+    },
+    single: () => {
+      wantSingle = true;
+      return builder;
+    },
+    maybeSingle: () => {
+      wantMaybeSingle = true;
+      return builder;
+    },
+    then: (onFulfilled: (val: unknown) => unknown, onRejected?: (err: unknown) => unknown) =>
+      run().then(onFulfilled, onRejected),
+  };
+
+  return builder;
+}
+
+vi.mock('../server/supabase.ts', async () => {
+  const actual = await vi.importActual<typeof import('../server/supabase.ts')>('../server/supabase.ts');
+  const mockClient = {
+    from: (table: TableName) => createQueryBuilder(table),
+    rpc: async (fn: string, params: { p_key: string; p_max: number; p_window_seconds: number }) => {
+      if (fn !== 'check_rate_limit') return { data: null, error: { message: 'unknown rpc' } };
+      const now = Date.now();
+      const existing = mockState.rate_limits.get(params.p_key);
+      if (!existing || existing.reset_at <= now) {
+        const entry = { count: 1, reset_at: now + params.p_window_seconds * 1000 };
+        mockState.rate_limits.set(params.p_key, entry);
+        return { data: [{ allowed: true, current_count: 1 }], error: null };
+      }
+      if (existing.count >= params.p_max) {
+        return { data: [{ allowed: false, current_count: existing.count }], error: null };
+      }
+      existing.count += 1;
+      return { data: [{ allowed: true, current_count: existing.count }], error: null };
+    },
+    auth: {
+      signInWithPassword: async ({ email, password }: { email: string; password: string }) => {
+        const stored = mockState.passwords.get(email.toLowerCase());
+        const org = mockState.organizers.find((o) => o.email === email.toLowerCase());
+        if (!stored || stored !== password || !org) {
+          return { data: { user: null }, error: { message: 'Invalid login credentials' } };
+        }
+        return { data: { user: { id: org.user_id, email: org.email } }, error: null };
+      },
+      admin: {
+        inviteUserByEmail: async (email: string, opts?: { redirectTo?: string }) => {
+          const userId = `uid-invited-${mockState.invitedEmails.length + 1}`;
+          mockState.invitedEmails.push({ email, redirectTo: opts?.redirectTo });
+          return { data: { user: { id: userId, email } }, error: null };
+        },
+        updateUserById: async (uid: string, attrs: { password?: string; ban_duration?: string }) => {
+          const org = mockState.organizers.find((o) => o.user_id === uid);
+          if (org && attrs.password) {
+            mockState.passwords.set(String(org.email), attrs.password);
+          }
+          if (attrs.ban_duration) {
+            mockState.bannedUsers.set(uid, attrs.ban_duration);
+          }
+          return { data: { user: { id: uid } }, error: null };
+        },
+        signOut: async (uid: string) => {
+          mockState.signedOutUserIds.push(uid);
+          return { error: null };
+        },
+      },
+      getUser: async (token: string) => {
+        if (token === 'valid-invite-token') {
+          const invited = mockState.organizers.find((o) => String(o.user_id).startsWith('uid-invited-'));
+          if (invited) return { data: { user: { id: invited.user_id, email: invited.email } }, error: null };
+        }
+        return { data: { user: null }, error: { message: 'Invalid token' } };
+      },
+    },
+  };
+
+  return {
+    ...actual,
+    supabaseAdmin: mockClient,
+    supabasePublic: mockClient,
+  };
+});
+
+vi.mock('../server/turnstile.ts', async () => {
+  const actual = await vi.importActual<typeof import('../server/turnstile.ts')>('../server/turnstile.ts');
+  return {
+    ...actual,
+    verifyTurnstileToken: async (token: string) => {
+      if (!actual.getTurnstileSecretKey()) {
+        return { success: false, error: 'Human verification (Cloudflare Turnstile) is not configured on the server.' };
+      }
+      if (!token || !mockState.turnstileShouldPass || token === 'bad-token') {
+        return { success: false, error: 'Verification check failed or expired. Please try again.' };
+      }
+      return { success: true };
+    },
+  };
+});
+
+vi.mock('../server/mailer.ts', async () => {
+  const actual = await vi.importActual<typeof import('../server/mailer.ts')>('../server/mailer.ts');
+  return {
+    ...actual,
+    sendVerificationOtpEmail: async (params: { to: string; code: string; eventTitle: string }) => {
+      mockState.sentEmails.push(params);
+    },
+  };
+});
+
+import { createApiApp } from '../server/api.ts';
+import { getSessionSecret, signOrganizerToken } from '../server/auth.ts';
+
+interface DispatchResponse {
+  status: number;
+  headers: Record<string, string | string[]>;
+  text: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  body: any;
+}
+
+function sendAppRequest(
+  app: ReturnType<typeof createApiApp>,
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  options?: {
+    body?: Record<string, unknown>;
+    headers?: Record<string, string>;
+  }
+): Promise<DispatchResponse> {
+  return new Promise((resolve, reject) => {
+    const reqStream = new PassThrough();
+    const normalizedHeaders: Record<string, string> = {};
+    for (const [k, v] of Object.entries(options?.headers || {})) {
+      normalizedHeaders[k.toLowerCase()] = v;
+    }
+
+    let rawBody = '';
+    if (options?.body !== undefined) {
+      rawBody = JSON.stringify(options.body);
+      normalizedHeaders['content-type'] = 'application/json';
+      normalizedHeaders['content-length'] = String(Buffer.byteLength(rawBody));
+    }
+
+    const mockSocket = Object.assign(new PassThrough(), { remoteAddress: '127.0.0.1' });
+    mockSocket.end();
+
+    const req = Object.assign(reqStream, {
+      method,
+      url: path,
+      originalUrl: path,
+      headers: normalizedHeaders,
+      socket: mockSocket,
+      connection: mockSocket,
+    });
+
+    const responseHeaders: Record<string, string | string[]> = {};
+    const chunks: Buffer[] = [];
+    const resEmitter = new EventEmitter();
+    let statusCode = 200;
+
+    const res = Object.assign(resEmitter, {
+      statusCode: 200,
+      headersSent: false,
+      locals: {} as Record<string, unknown>,
+      setHeader(name: string, value: string | string[]) {
+        responseHeaders[name.toLowerCase()] = value;
+      },
+      getHeader(name: string) {
+        return responseHeaders[name.toLowerCase()];
+      },
+      get(name: string) {
+        return responseHeaders[name.toLowerCase()];
+      },
+      removeHeader(name: string) {
+        delete responseHeaders[name.toLowerCase()];
+      },
+      writeHead(code: number, hdrs?: Record<string, string | string[]>) {
+        statusCode = code;
+        this.statusCode = code;
+        if (hdrs) {
+          for (const [k, v] of Object.entries(hdrs)) {
+            responseHeaders[k.toLowerCase()] = v;
+          }
+        }
+        return this;
+      },
+      write(chunk: Buffer | string) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+        return true;
+      },
+      end(chunk?: Buffer | string) {
+        if (chunk !== undefined) {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+        }
+        statusCode = this.statusCode || statusCode;
+        this.headersSent = true;
+        const text = Buffer.concat(chunks).toString('utf8');
+        let parsed: unknown = null;
+        try {
+          parsed = text ? JSON.parse(text) : null;
+        } catch {
+          parsed = text;
+        }
+        resolve({ status: statusCode, headers: responseHeaders, text, body: parsed });
+      },
+    });
+
+    try {
+      if (rawBody) {
+        reqStream.write(rawBody);
+      }
+      reqStream.end();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (app as any)(req, res);
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+function seedDefaultFixtures() {
+  mockState.events = [
+    {
+      slug: 'classical-vocal-solo',
+      code: 'MUS01',
+      serial_no: 1,
+      title: 'Classical Vocal Solo',
+      category: 'Music',
+      category_slug: 'music',
+      participation_type: 'Solo',
+      min_team_size: 1,
+      max_team_size: 1,
+      max_accompanists: 2,
+      allotted_minutes: 8,
+      schedule_date: 'To Be Announced',
+      schedule_time: 'NLTC, I.Sc.',
+      phase: 'Phase 2 (Stage & Auditions)',
+      venue: 'Swatantrata Bhawan',
+      image: '/img/events/classical_vocal.jpeg',
+      short_description: 'Hindustani or Carnatic solo classical vocal presentation.',
+      extra_field_label: 'Style',
+      extra_field_options: ['Hindustani', 'Carnatic'],
+      accompaniment_label: '',
+      accompaniment_options: [],
+      rules: ['Valid BHU ID card required.'],
+      registration_open: true,
+    },
+  ];
+  mockState.registrations = [
+    {
+      id: 1,
+      registration_code: 'AAK27-MUS01-ABC1',
+      event_slug: 'classical-vocal-solo',
+      event_title: 'Classical Vocal Solo',
+      category: 'Music',
+      full_name: 'Existing Student',
+      email: 'existing@bhu.ac.in',
+      phone: '9876543210',
+      enrollment_no: '2425ISC001',
+      department: 'Physics',
+      course_year: 'B.Sc. Year 2',
+      participation_mode: 'Solo',
+      team_name: '',
+      team_members: [],
+      entry_details: '',
+      accompaniment: '',
+      attendance: 'Pending',
+      score: '',
+      created_at: new Date().toISOString(),
+    },
+  ];
+  mockState.announcements = [];
+  mockState.team_members = [
+    {
+      id: 1,
+      group_type: 'students',
+      name: 'Hidden Phone Coordinator',
+      role: 'Coordinator',
+      dept: 'Physics',
+      image: '/img/logo.png',
+      email: '',
+      phone: '9876500001',
+      show_phone: false,
+      instagram: '',
+      linkedin: '',
+      sort_order: 1,
+    },
+    {
+      id: 2,
+      group_type: 'students',
+      name: 'Visible Phone Coordinator',
+      role: 'Coordinator',
+      dept: 'Chemistry',
+      image: '/img/logo.png',
+      email: '',
+      phone: '9876500002',
+      show_phone: true,
+      instagram: '',
+      linkedin: '',
+      sort_order: 2,
+    },
+  ];
+  mockState.sponsors = [];
+  mockState.site_settings = [];
+  mockState.contact_messages = [];
+  mockState.organizers = [
+    {
+      user_id: 'uid-super-1',
+      email: 'super@bhu.ac.in',
+      full_name: 'Root Superadmin',
+      role: 'superadmin',
+      disabled: false,
+      token_version: 1,
+      invited_by: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    },
+    {
+      user_id: 'uid-admin-1',
+      email: 'coord@bhu.ac.in',
+      full_name: 'Event Coordinator',
+      role: 'admin',
+      disabled: false,
+      token_version: 1,
+      invited_by: 'uid-super-1',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    },
+  ];
+  mockState.passwords = new Map([
+    ['super@bhu.ac.in', 'SuperSecurePass!2027'],
+    ['coord@bhu.ac.in', 'CoordSecurePass!2027'],
+  ]);
+  mockState.audit_logs = [];
+  mockState.email_verifications = [];
+  mockState.rate_limits = new Map();
+  mockState.sentEmails = [];
+  mockState.invitedEmails = [];
+  mockState.signedOutUserIds = [];
+  mockState.bannedUsers = new Map();
+  mockState.turnstileShouldPass = true;
+}
+
+describe('Phase 1 Security & Access Controls', () => {
+  const originalEnv = { ...process.env };
+
+  beforeEach(() => {
+    process.env = {
+      ...originalEnv,
+      NODE_ENV: 'test',
+      SUPABASE_URL: 'https://test-local.supabase.co',
+      SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
+      SUPABASE_SECRET_KEY: 'sb_secret_test',
+      SESSION_SECRET: 'test-session-secret-with-more-than-32-chars',
+      VITE_TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
+      TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
+      SMTP_HOST: 'smtp.example.com',
+      SMTP_PORT: '587',
+      SMTP_USER: 'noreply@example.com',
+      SMTP_PASS: 'smtp-pass',
+      SMTP_FROM: 'AAKANKSHA <noreply@example.com>',
+    };
+    seedDefaultFixtures();
+  });
+
+  it('removes public /api/admin/bootstrap takeover endpoint completely', async () => {
+    const app = createApiApp();
+    const res = await sendAppRequest(app, 'POST', '/api/admin/bootstrap', {
+      body: {
+        role: 'superadmin',
+        passcode: 'attacker-passcode-1234',
+      },
+    });
+    expect(res.status).toBe(404);
+  });
+
+  it('fails closed in production when SESSION_SECRET or Turnstile keys are absent', async () => {
+    process.env.NODE_ENV = 'production';
+    delete process.env.SESSION_SECRET;
+    delete process.env.TURNSTILE_SECRET_KEY;
+    delete process.env.VITE_TURNSTILE_SITE_KEY;
+
+    expect(getSessionSecret()).toBeNull();
+    expect(() =>
+      signOrganizerToken({ userId: 'u1', email: 'a@bhu.ac.in', role: 'admin', tokenVersion: 1 })
+    ).toThrow(/SESSION_SECRET/i);
+
+    const app = createApiApp();
+    const statusRes = await sendAppRequest(app, 'GET', '/api/admin/status');
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.body.configured).toBe(false);
+    expect(statusRes.body.missingConfig).toContain('SESSION_SECRET');
+    expect(statusRes.body.missingConfig).toContain('TURNSTILE_SECRET_KEY');
+
+    const loginRes = await sendAppRequest(app, 'POST', '/api/admin/login', {
+      body: {
+        email: 'super@bhu.ac.in',
+        password: 'SuperSecurePass!2027',
+        turnstileToken: 'tok',
+      },
+    });
+    expect(loginRes.status).toBe(503);
+
+    const overviewRes = await sendAppRequest(app, 'GET', '/api/admin/overview', {
+      headers: { Authorization: 'Bearer forged.token' },
+    });
+    expect(overviewRes.status).toBe(503);
+  });
+
+  it('enforces Supabase organizer login, blocks disabled accounts, and invalidates sessions on disable/password change', async () => {
+    const app = createApiApp();
+
+    const adminLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
+      body: {
+        email: 'coord@bhu.ac.in',
+        password: 'CoordSecurePass!2027',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(adminLogin.status).toBe(200);
+    const coordToken = adminLogin.body.token as string;
+    expect(adminLogin.body.user.role).toBe('admin');
+
+    const superLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
+      body: {
+        email: 'super@bhu.ac.in',
+        password: 'SuperSecurePass!2027',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(superLogin.status).toBe(200);
+    const superToken = superLogin.body.token as string;
+
+    // Coordinator can access /api/admin/overview while active
+    const okOverview = await sendAppRequest(app, 'GET', '/api/admin/overview', {
+      headers: { Authorization: `Bearer ${coordToken}` },
+    });
+    expect(okOverview.status).toBe(200);
+
+    // Superadmin disables coordinator -> immediate session invalidation
+    const disableRes = await sendAppRequest(app, 'PATCH', '/api/superadmin/organizers/uid-admin-1', {
+      headers: { Authorization: `Bearer ${superToken}` },
+      body: { disabled: true },
+    });
+    expect(disableRes.status).toBe(200);
+    expect(mockState.signedOutUserIds).toContain('uid-admin-1');
+
+    const afterDisableOverview = await sendAppRequest(app, 'GET', '/api/admin/overview', {
+      headers: { Authorization: `Bearer ${coordToken}` },
+    });
+    expect(afterDisableOverview.status).toBe(401);
+
+    const disabledLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
+      body: {
+        email: 'coord@bhu.ac.in',
+        password: 'CoordSecurePass!2027',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(disabledLogin.status).toBe(403);
+
+    // Password change invalidates existing token via token_version increment
+    const pwRes = await sendAppRequest(app, 'POST', '/api/admin/account/change-password', {
+      headers: { Authorization: `Bearer ${superToken}` },
+      body: {
+        currentPassword: 'SuperSecurePass!2027',
+        newPassword: 'BrandNewSuperPassword!2027',
+      },
+    });
+    expect(pwRes.status).toBe(200);
+    expect(pwRes.body.signedOut).toBe(true);
+
+    const staleSuperReq = await sendAppRequest(app, 'GET', '/api/superadmin/system', {
+      headers: { Authorization: `Bearer ${superToken}` },
+    });
+    expect(staleSuperReq.status).toBe(401);
+  });
+
+  it('blocks admins from every superadmin action even on direct API calls, and restricts audit logs to superadmin', async () => {
+    const app = createApiApp();
+
+    const adminLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
+      body: {
+        email: 'coord@bhu.ac.in',
+        password: 'CoordSecurePass!2027',
+        turnstileToken: 'ok-token',
+      },
+    });
+    const adminToken = adminLogin.body.token as string;
+    const authHeader = { Authorization: `Bearer ${adminToken}` };
+
+    const forbiddenCalls = [
+      sendAppRequest(app, 'GET', '/api/superadmin/organizers', { headers: authHeader }),
+      sendAppRequest(app, 'POST', '/api/superadmin/organizers/invite', {
+        headers: authHeader,
+        body: { email: 'new@bhu.ac.in', fullName: 'New Org', role: 'admin' },
+      }),
+      sendAppRequest(app, 'PATCH', '/api/superadmin/organizers/uid-super-1', {
+        headers: authHeader,
+        body: { disabled: true },
+      }),
+      sendAppRequest(app, 'GET', '/api/superadmin/audit-logs', { headers: authHeader }),
+      sendAppRequest(app, 'POST', '/api/superadmin/events/bulk-toggle', {
+        headers: authHeader,
+        body: { registrationOpen: true },
+      }),
+      sendAppRequest(app, 'PATCH', '/api/superadmin/settings', {
+        headers: authHeader,
+        body: { datesBadge: 'Hack' },
+      }),
+      sendAppRequest(app, 'DELETE', '/api/admin/registrations/1', { headers: authHeader }),
+      sendAppRequest(app, 'DELETE', '/api/admin/events/classical-vocal-solo', {
+        headers: authHeader,
+      }),
+    ];
+
+    const responses = await Promise.all(forbiddenCalls);
+    for (const r of responses) {
+      expect(r.status).toBe(403);
+    }
+
+    // Superadmin can invite, export CSV, update records, and read audit logs
+    const superLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
+      body: {
+        email: 'super@bhu.ac.in',
+        password: 'SuperSecurePass!2027',
+        turnstileToken: 'ok-token',
+      },
+    });
+    const superToken = superLogin.body.token as string;
+
+    const inviteRes = await sendAppRequest(app, 'POST', '/api/superadmin/organizers/invite', {
+      headers: { Authorization: `Bearer ${superToken}` },
+      body: { email: 'invited.coord@bhu.ac.in', fullName: 'Invited Coord', role: 'admin' },
+    });
+    expect(inviteRes.status).toBe(201);
+    expect(mockState.invitedEmails[0].email).toBe('invited.coord@bhu.ac.in');
+
+    const csvRes = await sendAppRequest(app, 'GET', '/api/admin/registrations.csv', {
+      headers: authHeader,
+    });
+    expect(csvRes.status).toBe(200);
+
+    const logsRes = await sendAppRequest(app, 'GET', '/api/superadmin/audit-logs', {
+      headers: { Authorization: `Bearer ${superToken}` },
+    });
+    expect(logsRes.status).toBe(200);
+    const actions = (logsRes.body.logs as { action: string }[]).map((l) => l.action);
+    expect(actions).toContain('organizer.invite');
+    expect(actions).toContain('registration.export_csv');
+  });
+
+  it('requires Turnstile + valid hashed 6-digit @bhu.ac.in OTP before saving a registration', async () => {
+    const app = createApiApp();
+
+    // Reject non-BHU email
+    const nonBhuOtp = await sendAppRequest(app, 'POST', '/api/registrations/send-otp', {
+      body: {
+        eventSlug: 'classical-vocal-solo',
+        email: 'student@gmail.com',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(nonBhuOtp.status).toBe(400);
+
+    // Reject failed Turnstile
+    const badTurnstile = await sendAppRequest(app, 'POST', '/api/registrations/send-otp', {
+      body: {
+        eventSlug: 'classical-vocal-solo',
+        email: 'ananya@bhu.ac.in',
+        turnstileToken: 'bad-token',
+      },
+    });
+    expect(badTurnstile.status).toBe(400);
+
+    // Send OTP cleanly
+    const sendOtp = await sendAppRequest(app, 'POST', '/api/registrations/send-otp', {
+      body: {
+        eventSlug: 'classical-vocal-solo',
+        email: 'ananya@bhu.ac.in',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(sendOtp.status).toBe(200);
+    expect(mockState.sentEmails).toHaveLength(1);
+    const code = mockState.sentEmails[0].code;
+    expect(code).toMatch(/^[0-9]{6}$/);
+
+    // Verify stored OTP is hashed, not plaintext
+    expect(mockState.email_verifications[0].code_hash).not.toBe(code);
+
+    // Immediate resend hits 45s cooldown
+    const rapidResend = await sendAppRequest(app, 'POST', '/api/registrations/send-otp', {
+      body: {
+        eventSlug: 'classical-vocal-solo',
+        email: 'ananya@bhu.ac.in',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(rapidResend.status).toBe(429);
+
+    // Wrong code attempt fails and increments attempt counter
+    const basePayload = {
+      eventSlug: 'classical-vocal-solo',
+      fullName: 'Ananya Mishra',
+      email: 'ananya@bhu.ac.in',
+      phone: '9876543210',
+      enrollmentNo: '2425ISC042',
+      department: 'Physics',
+      courseYear: 'B.Sc. Year 2',
+      participationMode: 'Solo',
+      teamName: '',
+      teamMembers: [],
+      turnstileToken: 'ok-token',
+    };
+
+    const wrongCodeRes = await sendAppRequest(app, 'POST', '/api/registrations', {
+      body: { ...basePayload, verificationCode: '000000' },
+    });
+    expect(wrongCodeRes.status).toBe(400);
+    expect(mockState.email_verifications[0].attempts).toBe(1);
+
+    // Valid code saves registration and consumes OTP
+    const validRes = await sendAppRequest(app, 'POST', '/api/registrations', {
+      body: { ...basePayload, verificationCode: code },
+    });
+    expect(validRes.status).toBe(201);
+    expect(validRes.body.registration.registrationCode).toMatch(/^AAK27-MUS01-/);
+    expect(mockState.email_verifications[0].consumed_at).toBeTruthy();
+
+    // Expired OTP is rejected even if unused
+    mockState.email_verifications.push({
+      id: 999,
+      email: 'expired@bhu.ac.in',
+      event_slug: 'classical-vocal-solo',
+      code_hash: 'deadbeef',
+      salt: 'salt',
+      expires_at: new Date(Date.now() - 60_000).toISOString(),
+      attempts: 0,
+      resend_count: 0,
+      consumed_at: null,
+      last_sent_at: new Date(Date.now() - 600_000).toISOString(),
+      created_at: new Date(Date.now() - 600_000).toISOString(),
+    });
+    const expiredRes = await sendAppRequest(app, 'POST', '/api/registrations', {
+      body: {
+        ...basePayload,
+        email: 'expired@bhu.ac.in',
+        enrollmentNo: '2425ISC099',
+        verificationCode: '123456',
+      },
+    });
+    expect(expiredRes.status).toBe(400);
+    expect(expiredRes.body.error).toMatch(/expired/i);
+  });
+
+  it('does not block student B when student A hits OTP limits from the same campus IP', async () => {
+    const app = createApiApp();
+    const sharedCampusIp = '103.55.10.2';
+
+    // Exhaust per-email limit for student A (cooldown cleared in mock DB to simulate 5 rapid cycles)
+    for (let i = 0; i < 5; i += 1) {
+      mockState.email_verifications = [];
+      const r = await sendAppRequest(app, 'POST', '/api/registrations/send-otp', {
+        headers: { 'x-forwarded-for': sharedCampusIp },
+        body: {
+          eventSlug: 'classical-vocal-solo',
+          email: 'studenta@bhu.ac.in',
+          turnstileToken: 'ok-token',
+        },
+      });
+      expect(r.status).toBe(200);
+    }
+
+    // 6th try for student A hits email rate limit (max 5 per 15 min)
+    mockState.email_verifications = [];
+    const blockedA = await sendAppRequest(app, 'POST', '/api/registrations/send-otp', {
+      headers: { 'x-forwarded-for': sharedCampusIp },
+      body: {
+        eventSlug: 'classical-vocal-solo',
+        email: 'studenta@bhu.ac.in',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(blockedA.status).toBe(429);
+
+    // Student B on the exact same campus IP still gets their OTP cleanly
+    const allowedB = await sendAppRequest(app, 'POST', '/api/registrations/send-otp', {
+      headers: { 'x-forwarded-for': sharedCampusIp },
+      body: {
+        eventSlug: 'classical-vocal-solo',
+        email: 'studentb@bhu.ac.in',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(allowedB.status).toBe(200);
+  });
+
+  it('hides team phone numbers in public API unless show_phone is true, while exposing them to organizers', async () => {
+    const app = createApiApp();
+
+    const pubRes = await sendAppRequest(app, 'GET', '/api/team');
+    expect(pubRes.status).toBe(200);
+    const students = pubRes.body.students as { name: string; phone: string }[];
+    const hidden = students.find((m) => m.name === 'Hidden Phone Coordinator');
+    const visible = students.find((m) => m.name === 'Visible Phone Coordinator');
+
+    expect(hidden?.phone).toBe('');
+    expect(visible?.phone).toBe('9876500002');
+
+    // Authenticated organizer sees full phone + showPhone flag
+    const adminLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
+      body: {
+        email: 'coord@bhu.ac.in',
+        password: 'CoordSecurePass!2027',
+        turnstileToken: 'ok-token',
+      },
+    });
+    const adminTeamRes = await sendAppRequest(app, 'GET', '/api/admin/team', {
+      headers: { Authorization: `Bearer ${adminLogin.body.token}` },
+    });
+    expect(adminTeamRes.status).toBe(200);
+    const adminHidden = (
+      adminTeamRes.body.members as { name: string; phone: string; showPhone: boolean }[]
+    ).find((m) => m.name === 'Hidden Phone Coordinator');
+    expect(adminHidden?.phone).toBe('9876500001');
+    expect(adminHidden?.showPhone).toBe(false);
+  });
+});
