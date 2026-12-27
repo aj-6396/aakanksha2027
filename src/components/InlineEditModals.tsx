@@ -899,10 +899,11 @@ export function TeamMemberEditModal({
               onChange={(e) => setGroupType(e.target.value as TeamMemberRecord['groupType'])}
               className="w-full px-3.5 py-2.5 text-sm bg-[#07070D] border border-white/15 rounded-xl text-white"
             >
+              <option value="leadership">Institute Leadership</option>
+              <option value="advisors">Student Advisor</option>
               <option value="students">Coordinators</option>
               <option value="web">Web Team</option>
-              <option value="advisors">Faculty Advisor</option>
-              <option value="leadership">Institute Leadership</option>
+              <option value="core">Core Team</option>
             </select>
           </div>
           <div className="space-y-1">

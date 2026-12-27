@@ -101,21 +101,24 @@ async function fetchApiJson<T>(url: string): Promise<T | null> {
 export async function fetchLiveTeam(): Promise<{
   leadership: TeamMemberRecord[];
   advisors: TeamMemberRecord[];
-  web: TeamMemberRecord[];
   students: TeamMemberRecord[];
+  web: TeamMemberRecord[];
+  core: TeamMemberRecord[];
 } | null> {
   const api = await fetchApiJson<{
     leadership?: TeamMemberRecord[];
     advisors?: TeamMemberRecord[];
-    web?: TeamMemberRecord[];
     students?: TeamMemberRecord[];
+    web?: TeamMemberRecord[];
+    core?: TeamMemberRecord[];
   }>('/api/team');
   if (api && Array.isArray(api.leadership) && Array.isArray(api.students)) {
     return {
       leadership: api.leadership,
       advisors: api.advisors || [],
-      web: api.web || [],
       students: api.students,
+      web: api.web || [],
+      core: api.core || [],
     };
   }
 
@@ -147,8 +150,9 @@ export async function fetchLiveTeam(): Promise<{
   return {
     leadership: mapped.filter((m) => m.groupType === 'leadership'),
     advisors: mapped.filter((m) => m.groupType === 'advisors'),
-    web: mapped.filter((m) => m.groupType === 'web'),
     students: mapped.filter((m) => m.groupType === 'students'),
+    web: mapped.filter((m) => m.groupType === 'web'),
+    core: mapped.filter((m) => m.groupType === 'core'),
   };
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { reorderIdsByIndex, reorderMembersByIds } from '../src/lib/teamReorder';
+import { TEAM_MEMBERS } from '../src/data/events';
+import { TEAM_GROUP_SECTIONS, reorderIdsByIndex, reorderMembersByIds } from '../src/lib/teamReorder';
 
 describe('teamReorder client helpers', () => {
   it('moves an element from one index to another without mutating the original array', () => {
@@ -27,5 +28,22 @@ describe('teamReorder client helpers', () => {
       'Alpha',
       'Beta',
     ]);
+  });
+
+  it('orders sections as leadership, advisors, coordinators, web team, and core team', () => {
+    expect(TEAM_GROUP_SECTIONS.map((s) => s.key)).toEqual([
+      'leadership',
+      'advisors',
+      'students',
+      'web',
+      'core',
+    ]);
+    expect(TEAM_MEMBERS.students.map((m) => m.name)).toEqual([
+      'Vinay Kumar Maurya',
+      'Rohan Raj',
+      'Shivam Kumar Singh',
+      'Vivek Kumar',
+    ]);
+    expect(TEAM_MEMBERS.core).toHaveLength(11);
   });
 });

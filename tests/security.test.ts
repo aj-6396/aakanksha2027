@@ -570,6 +570,20 @@ function seedDefaultFixtures() {
       linkedin: '',
       sort_order: 2,
     },
+    {
+      id: 3,
+      group_type: 'core',
+      name: 'Core Team Member',
+      role: 'Core Team',
+      dept: 'Mathematics',
+      image: '/img/logo.png',
+      email: '',
+      phone: '',
+      show_phone: false,
+      instagram: '',
+      linkedin: '',
+      sort_order: 3,
+    },
   ];
   mockState.sponsors = [];
   mockState.site_settings = [];
@@ -1129,13 +1143,14 @@ describe('Phase 1 Security & Access Controls', () => {
     });
     expect(okRes.status).toBe(200);
     expect(okRes.body.ok).toBe(true);
-    expect((okRes.body.members as { id: number }[]).map((m) => m.id)).toEqual([2, 1]);
+    expect((okRes.body.members as { id: number }[]).map((m) => m.id)).toEqual([2, 1, 3]);
 
     const publicTeamRes = await sendAppRequest(app, 'GET', '/api/team');
     expect(publicTeamRes.status).toBe(200);
     expect((publicTeamRes.body.students as { id: number; name: string }[]).map((m) => m.id)).toEqual([
       2, 1,
     ]);
+    expect((publicTeamRes.body.core as { id: number; name: string }[]).map((m) => m.id)).toEqual([3]);
     expect(mockState.audit_logs.some((log) => log.action === 'team.reorder')).toBe(true);
   });
 

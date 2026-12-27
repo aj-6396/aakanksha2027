@@ -7,10 +7,11 @@ export const TEAM_GROUP_SECTIONS: {
   label: string;
   hint: string;
 }[] = [
-  { key: 'leadership', label: 'Institute Leadership', hint: 'Shown at the top (Director & Dean)' },
-  { key: 'advisors', label: 'Faculty Advisors', hint: 'Shown centered below leadership' },
-  { key: 'web', label: 'Web Team', hint: 'Shown in the Web Team section' },
-  { key: 'students', label: 'Coordinators', hint: 'Shown in the Coordinators grid' },
+  { key: 'leadership', label: 'Institute Leadership', hint: 'Shown at the top (Dean & Director)' },
+  { key: 'advisors', label: 'Student Advisor', hint: 'Shown centered below leadership' },
+  { key: 'students', label: 'Coordinators', hint: 'Shown after Student Advisor' },
+  { key: 'web', label: 'Web Team', hint: 'Shown after Coordinators' },
+  { key: 'core', label: 'Core Team', hint: 'Shown after Web Team' },
 ];
 
 /** Returns a new ID list with the element at `fromIndex` moved to `toIndex`. */

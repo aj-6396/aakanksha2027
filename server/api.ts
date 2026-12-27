@@ -735,7 +735,7 @@ export function createApiApp() {
 
   app.get('/api/team', async (_req, res) => {
     if (!supabasePublic) {
-      return res.json({ leadership: [], advisors: [], web: [], students: [] });
+      return res.json({ leadership: [], advisors: [], students: [], web: [], core: [] });
     }
     const { data, error } = await supabasePublic
       .from('team_members_public')
@@ -750,8 +750,9 @@ export function createApiApp() {
     return res.json({
       leadership: serialized.filter((m) => m.groupType === 'leadership'),
       advisors: serialized.filter((m) => m.groupType === 'advisors'),
-      web: serialized.filter((m) => m.groupType === 'web'),
       students: serialized.filter((m) => m.groupType === 'students'),
+      web: serialized.filter((m) => m.groupType === 'web'),
+      core: serialized.filter((m) => m.groupType === 'core'),
     });
   });
 
@@ -2319,7 +2320,7 @@ export function createApiApp() {
 
     let finalRows: TeamRow[];
     if (groupType) {
-      const groupOrder = ['leadership', 'advisors', 'web', 'students'] as const;
+      const groupOrder = ['leadership', 'advisors', 'students', 'web', 'core'] as const;
       const buckets = new Map<string, TeamRow[]>();
       for (const g of groupOrder) buckets.set(g, []);
       for (const row of allRows) {

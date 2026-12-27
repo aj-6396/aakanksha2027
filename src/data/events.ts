@@ -47,7 +47,7 @@ export interface FestivalAnnouncement {
 
 export interface TeamMemberRecord {
   id?: number;
-  groupType: 'leadership' | 'advisors' | 'web' | 'students';
+  groupType: 'leadership' | 'advisors' | 'students' | 'web' | 'core';
   name: string;
   role: string;
   dept: string;
@@ -1733,8 +1733,9 @@ export const COURSE_YEARS = [
 export const TEAM_MEMBERS: {
   leadership: Omit<TeamMemberRecord, 'groupType'>[];
   advisors: Omit<TeamMemberRecord, 'groupType'>[];
-  web: Omit<TeamMemberRecord, 'groupType'>[];
   students: Omit<TeamMemberRecord, 'groupType'>[];
+  web: Omit<TeamMemberRecord, 'groupType'>[];
+  core: Omit<TeamMemberRecord, 'groupType'>[];
 } = {
   leadership: [
     {
@@ -1756,20 +1757,6 @@ export const TEAM_MEMBERS: {
       role: 'Student Advisor',
       dept: 'Institute of Science, BHU',
       image: '/img/team/advisor.jpg',
-    },
-  ],
-  web: [
-    {
-      name: 'Ambuj Singh',
-      role: 'Web Developer',
-      dept: 'B.Sc. Maths (Hons.) · Institute of Science, BHU',
-      image: '/img/team/2027/ambuj-singh.jpg',
-    },
-    {
-      name: 'Sumit Kumar',
-      role: 'Web Developer',
-      dept: 'B.Sc. Stats (Hons.) · Institute of Science, BHU',
-      image: '/img/team/2027/sumit-kumar.jpg',
     },
   ],
   students: [
@@ -1797,69 +1784,85 @@ export const TEAM_MEMBERS: {
       dept: 'M.Sc. · Dept. of Zoology, BHU',
       image: '/img/team/2027/vivek-kumar.png',
     },
+  ],
+  web: [
+    {
+      name: 'Ambuj Singh',
+      role: 'Web Developer',
+      dept: 'B.Sc. Maths (Hons.) · Institute of Science, BHU',
+      image: '/img/team/2027/ambuj-singh.jpg',
+    },
+    {
+      name: 'Sumit Kumar',
+      role: 'Web Developer',
+      dept: 'B.Sc. Stats (Hons.) · Institute of Science, BHU',
+      image: '/img/team/2027/sumit-kumar.jpg',
+    },
+  ],
+  core: [
     {
       name: 'Khushi Kumari',
-      role: 'Coordinator',
+      role: 'Core Team',
       dept: 'B.Sc. · Institute of Science, BHU',
       image: '/img/team/2027/khushi-kumari.jpg',
     },
     {
       name: 'Vaishnavi Seth',
-      role: 'Coordinator',
+      role: 'Core Team',
       dept: 'M.Sc. · DST-CIMS, BHU',
       image: '/img/team/2027/vaishnavi-seth.jpg',
     },
     {
       name: 'Shriya Dwivedi',
-      role: 'Coordinator',
+      role: 'Core Team',
       dept: 'M.Sc. · Dept. of Mathematics, BHU',
       image: '/img/team/2027/shriya-dwivedi.jpg',
     },
     {
       name: 'Aman Narwar',
-      role: 'Coordinator',
+      role: 'Core Team',
       dept: 'B.Sc. · Institute of Science, BHU',
       image: '/img/team/2027/aman-narwar.png',
     },
     {
       name: 'Garima Tiwari',
-      role: 'Coordinator',
+      role: 'Core Team',
       dept: 'B.Sc. · Institute of Science, BHU',
       image: '/img/team/2027/garima-tiwari.png',
     },
     {
       name: 'Ishita Singh',
-      role: 'Coordinator',
+      role: 'Core Team',
       dept: 'B.Sc. · Institute of Science, BHU',
       image: '/img/team/2027/ishita-singh.jpg',
     },
     {
       name: 'Neeraj Kumar',
-      role: 'Coordinator',
+      role: 'Core Team',
       dept: 'B.Sc. · Institute of Science, BHU',
       image: '/img/team/2027/neeraj-kumar.jpg',
     },
     {
       name: 'Sahil Kumar',
-      role: 'Coordinator',
+      role: 'Core Team',
       dept: 'B.Sc. · Institute of Science, BHU',
       image: '/img/team/2027/sahil-kumar.jpg',
     },
     {
       name: 'Rohit Rawat',
-      role: 'Coordinator',
+      role: 'Core Team',
       dept: 'B.Sc. · Institute of Science, BHU',
       image: '/img/team/2027/rohit-rawat.jpg',
     },
     {
       name: 'Shubham Kumar Gond',
-      role: 'Coordinator',
+      role: 'Core Team',
       dept: 'B.Sc. · Institute of Science, BHU',
       image: '/img/team/2027/shubham-kumar-gond.jpg',
     },
     {
       name: 'Anupam Singh',
-      role: 'Coordinator',
+      role: 'Core Team',
       dept: 'B.Sc. · Institute of Science, BHU',
       image: '/img/team/2027/anupam-singh.png',
     },

@@ -177,7 +177,7 @@ export function serializeAnnouncement(row: AnnouncementRow) {
 
 export interface TeamRow {
   id: number;
-  group_type: 'leadership' | 'advisors' | 'web' | 'students';
+  group_type: 'leadership' | 'advisors' | 'students' | 'web' | 'core';
   name: string;
   role: string;
   dept: string;

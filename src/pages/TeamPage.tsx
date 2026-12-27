@@ -36,11 +36,14 @@ export function TeamPage() {
   const [advisors, setAdvisors] = useState<TeamMemberRecord[]>(
     TEAM_MEMBERS.advisors.map((m) => ({ ...m, groupType: 'advisors' }))
   );
+  const [students, setStudents] = useState<TeamMemberRecord[]>(
+    TEAM_MEMBERS.students.map((m) => ({ ...m, groupType: 'students' }))
+  );
   const [webTeam, setWebTeam] = useState<TeamMemberRecord[]>(
     TEAM_MEMBERS.web.map((m) => ({ ...m, groupType: 'web' }))
   );
-  const [students, setStudents] = useState<TeamMemberRecord[]>(
-    TEAM_MEMBERS.students.map((m) => ({ ...m, groupType: 'students' }))
+  const [coreTeam, setCoreTeam] = useState<TeamMemberRecord[]>(
+    TEAM_MEMBERS.core.map((m) => ({ ...m, groupType: 'core' }))
   );
   const { token, isSuperadmin, editMode, clearSession } = useOrganizerAuth();
   const [editingMember, setEditingMember] = useState<TeamMemberRecord | null | undefined>(undefined);
@@ -63,8 +66,9 @@ export function TeamPage() {
           const rows = data.members || [];
           setLeadership(rows.filter((m) => m.groupType === 'leadership'));
           setAdvisors(rows.filter((m) => m.groupType === 'advisors'));
-          setWebTeam(rows.filter((m) => m.groupType === 'web'));
           setStudents(rows.filter((m) => m.groupType === 'students'));
+          setWebTeam(rows.filter((m) => m.groupType === 'web'));
+          setCoreTeam(rows.filter((m) => m.groupType === 'core'));
           return;
         }
       } catch {
@@ -75,8 +79,9 @@ export function TeamPage() {
     if (!data) return;
     setLeadership(data.leadership);
     setAdvisors(data.advisors);
-    setWebTeam(data.web);
     setStudents(data.students);
+    setWebTeam(data.web);
+    setCoreTeam(data.core);
   }, [isSuperadmin, token]);
 
   useEffect(() => {
@@ -90,8 +95,9 @@ export function TeamPage() {
   > = {
     leadership: [leadership, setLeadership],
     advisors: [advisors, setAdvisors],
-    web: [webTeam, setWebTeam],
     students: [students, setStudents],
+    web: [webTeam, setWebTeam],
+    core: [coreTeam, setCoreTeam],
   };
 
   const handleReorderGroup = async (
@@ -274,6 +280,63 @@ export function TeamPage() {
     );
   };
 
+  const renderMemberGridSection = (
+    title: string,
+    groupType: 'students' | 'core',
+    items: TeamMemberRecord[]
+  ) => (
+    <section className="space-y-6">
+      <h2 className="font-display text-xl font-bold text-white pb-3 border-b border-white/10">
+        {title}
+      </h2>
+      {items.length === 0 ? (
+        <div className="p-6 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] text-center text-xs text-slate-400">
+          No members in {title} yet — click Add Team Member or edit existing members in the admin panel.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {items.map((member, idx) => {
+            const { dragProps, overlayControls, highlightClass } = getReorderCardTools(
+              member,
+              groupType,
+              idx,
+              items,
+              true
+            );
+            return (
+              <div
+                key={member.id ?? `${groupType}-${member.name}`}
+                {...dragProps}
+                className={`relative stage-glass p-5 border border-white/10 rounded-2xl flex flex-col items-center text-center space-y-3 hover:border-violet-400/40 transition-colors ${highlightClass}`}
+              >
+                {overlayControls}
+                <div className="w-24 h-24 rounded-full overflow-hidden bg-[#131426] border-2 border-violet-400/30">
+                  <SafeImage
+                    src={member.image}
+                    alt={member.name}
+                    className="w-full h-full object-cover object-top"
+                    fallbackLabel={member.name}
+                  />
+                </div>
+                <div className="space-y-1 min-w-0 w-full">
+                  <p className="text-xs font-semibold text-amber-300 leading-snug">{member.role}</p>
+                  <h3 className="font-display text-base font-bold text-white">{member.name}</h3>
+                  <p className="text-xs text-slate-400">{member.dept}</p>
+                  {member.phone && (
+                    <p className="inline-flex items-center justify-center gap-1 text-xs text-slate-300 tabular-nums pt-0.5">
+                      <Phone className="w-3 h-3 text-violet-400" />
+                      {member.phone}
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-16">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -341,8 +404,12 @@ export function TeamPage() {
         )}
       </section>
 
+      {/* Coordinators */}
+      {(students.length > 0 || editMode) &&
+        renderMemberGridSection('Coordinators', 'students', students)}
+
       {/* Web Team */}
-      {webTeam.length > 0 && (
+      {(webTeam.length > 0 || editMode) && (
         <section className="space-y-6">
           <div className="flex items-center justify-between pb-3 border-b border-white/10">
             <h2 className="font-display text-xl font-bold text-white inline-flex items-center gap-2">
@@ -399,51 +466,9 @@ export function TeamPage() {
         </section>
       )}
 
-      {/* Coordinators */}
-      <section className="space-y-6">
-        <h2 className="font-display text-xl font-bold text-white pb-3 border-b border-white/10">
-          Coordinators
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          {students.map((member, idx) => {
-            const { dragProps, overlayControls, highlightClass } = getReorderCardTools(
-              member,
-              'students',
-              idx,
-              students,
-              true
-            );
-            return (
-              <div
-                key={member.id ?? member.name}
-                {...dragProps}
-                className={`relative stage-glass p-5 border border-white/10 rounded-2xl flex flex-col items-center text-center space-y-3 hover:border-violet-400/40 transition-colors ${highlightClass}`}
-              >
-                {overlayControls}
-                <div className="w-24 h-24 rounded-full overflow-hidden bg-[#131426] border-2 border-violet-400/30">
-                  <SafeImage
-                    src={member.image}
-                    alt={member.name}
-                    className="w-full h-full object-cover object-top"
-                    fallbackLabel={member.name}
-                  />
-                </div>
-                <div className="space-y-1 min-w-0 w-full">
-                  <p className="text-xs font-semibold text-amber-300 leading-snug">{member.role}</p>
-                  <h3 className="font-display text-base font-bold text-white">{member.name}</h3>
-                  <p className="text-xs text-slate-400">{member.dept}</p>
-                  {member.phone && (
-                    <p className="inline-flex items-center justify-center gap-1 text-xs text-slate-300 tabular-nums pt-0.5">
-                      <Phone className="w-3 h-3 text-violet-400" />
-                      {member.phone}
-                    </p>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
+      {/* Core Team */}
+      {(coreTeam.length > 0 || editMode) &&
+        renderMemberGridSection('Core Team', 'core', coreTeam)}
 
       {editingMember !== undefined && (
         <TeamMemberEditModal member={editingMember} onClose={() => setEditingMember(undefined)} />
