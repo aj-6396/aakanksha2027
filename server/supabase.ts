@@ -177,12 +177,14 @@ export interface TeamRow {
   image: string;
   email: string;
   phone: string;
+  show_phone?: boolean;
   instagram: string;
   linkedin: string;
   sort_order: number;
 }
 
-export function serializeTeamMember(row: TeamRow) {
+export function serializeTeamMember(row: TeamRow, includePrivatePhone = false) {
+  const canShowPhone = includePrivatePhone || Boolean(row.show_phone);
   return {
     id: row.id,
     groupType: row.group_type,
@@ -191,11 +193,49 @@ export function serializeTeamMember(row: TeamRow) {
     dept: row.dept,
     image: row.image,
     email: row.email,
-    phone: row.phone,
+    phone: canShowPhone ? row.phone : '',
+    ...(includePrivatePhone ? { showPhone: Boolean(row.show_phone) } : {}),
     instagram: row.instagram,
     linkedin: row.linkedin,
     sortOrder: row.sort_order,
   };
+}
+
+export interface OrganizerRow {
+  user_id: string;
+  email: string;
+  full_name: string;
+  role: 'admin' | 'superadmin';
+  disabled: boolean;
+  token_version: number;
+  invited_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function serializeOrganizer(row: OrganizerRow) {
+  return {
+    userId: row.user_id,
+    email: row.email,
+    fullName: row.full_name,
+    role: row.role,
+    disabled: Boolean(row.disabled),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export interface AuditLogRow {
+  id: number;
+  actor_user_id: string | null;
+  actor_email: string;
+  actor_role: string;
+  action: string;
+  target_type: string;
+  target_id: string;
+  details: Record<string, unknown>;
+  ip_address: string;
+  created_at: string;
 }
 
 export interface SponsorRow {
@@ -242,9 +282,9 @@ export const DEFAULT_SITE_SETTINGS_ROW: SiteSettingsRow = {
   registration_banner:
     'Event registration forms are currently closed and will open individually soon. Please review the official rules meanwhile.',
   show_registration_banner: true,
-  brochure_url: '/assets/aistudio/AAKANSHA_2026-Brochure_dba811fe.pdf',
+  brochure_url: '',
   contact_email: 'isc.aakanksha@bhu.ac.in',
-  contact_phones: '+91 9807007464 / +91 9955882269',
+  contact_phones: '',
 };
 
 export function serializeSiteSettings(row: SiteSettingsRow) {

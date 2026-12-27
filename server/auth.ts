@@ -1,23 +1,44 @@
 import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { OrganizerRow, supabaseAdmin } from './supabase.ts';
 
-const SESSION_SECRET = process.env.SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+export type AuthRole = 'admin' | 'superadmin';
 
-export function hashPasscode(passcode: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(passcode, salt, 64).toString('hex');
-  return `${salt}:${derived}`;
+export interface AuthenticatedOrganizer {
+  userId: string;
+  email: string;
+  fullName: string;
+  role: AuthRole;
+  tokenVersion: number;
 }
 
-export function verifyPasscodeHash(passcode: string, stored: string): boolean {
-  const parts = stored.split(':');
-  if (parts.length !== 2) return false;
-  const [salt, hashHex] = parts;
-  if (!salt || !hashHex) return false;
-  const expected = Buffer.from(hashHex, 'hex');
-  const actual = crypto.scryptSync(passcode, salt, 64);
-  if (expected.length !== actual.length) return false;
-  return crypto.timingSafeEqual(expected, actual);
+export interface TokenPayload {
+  uid: string;
+  email: string;
+  role: AuthRole;
+  tv: number;
+  iat: number;
+  exp: number;
+}
+
+export function isProductionEnv(): boolean {
+  return (
+    process.env.NODE_ENV === 'production' ||
+    process.env.VERCEL === '1' ||
+    process.env.VERCEL === 'true'
+  );
+}
+
+export function getSessionSecret(): string | null {
+  const configured = process.env.SESSION_SECRET?.trim();
+  if (configured && configured.length >= 32) {
+    return configured;
+  }
+  if (isProductionEnv() || process.env.REQUIRE_SESSION_SECRET === 'true') {
+    return null;
+  }
+  return 'dev-only-session-secret-not-for-production-use-00000000';
 }
 
 export function timingSafeCompareStrings(a: string, b: string): boolean {
@@ -26,36 +47,52 @@ export function timingSafeCompareStrings(a: string, b: string): boolean {
   return crypto.timingSafeEqual(digestA, digestB);
 }
 
-export type AuthRole = 'admin' | 'superadmin';
-
-interface TokenPayload {
+export function signOrganizerToken(organizer: {
+  userId: string;
+  email: string;
   role: AuthRole;
-  iat: number;
-  exp: number;
-}
-
-export function signAdminToken(role: AuthRole = 'admin'): string {
+  tokenVersion: number;
+}): string {
+  const secret = getSessionSecret();
+  if (!secret) {
+    throw new Error('SESSION_SECRET is required (min 32 characters) in production.');
+  }
   const now = Math.floor(Date.now() / 1000);
   const payload: TokenPayload = {
-    role,
+    uid: organizer.userId,
+    email: organizer.email,
+    role: organizer.role,
+    tv: organizer.tokenVersion,
     iat: now,
     exp: now + 12 * 60 * 60,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const hmacSig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  const hmacSig = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
   return `${encoded}.${hmacSig}`;
 }
 
-export function verifyAdminToken(token: string): TokenPayload | null {
+export function verifyOrganizerToken(token: string): TokenPayload | null {
+  const secret = getSessionSecret();
+  if (!secret) return null;
+
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
   if (!encoded || !sig) return null;
-  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+
+  const expectedSig = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
   if (!timingSafeCompareStrings(sig, expectedSig)) return null;
+
   try {
     const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as TokenPayload;
-    if ((parsed.role !== 'admin' && parsed.role !== 'superadmin') || typeof parsed.exp !== 'number') {
+    if (
+      typeof parsed.uid !== 'string' ||
+      !parsed.uid ||
+      typeof parsed.email !== 'string' ||
+      (parsed.role !== 'admin' && parsed.role !== 'superadmin') ||
+      typeof parsed.tv !== 'number' ||
+      typeof parsed.exp !== 'number'
+    ) {
       return null;
     }
     if (Math.floor(Date.now() / 1000) > parsed.exp) return null;
@@ -65,52 +102,129 @@ export function verifyAdminToken(token: string): TokenPayload | null {
   }
 }
 
-const rateBuckets = new Map<string, { count: number; resetAt: number }>();
-
-export function rateLimit(maxRequests: number, windowMs: number) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const key = `${req.ip || 'unknown'}:${req.path}`;
-    const now = Date.now();
-    const entry = rateBuckets.get(key);
-    if (!entry || now > entry.resetAt) {
-      rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
-      return next();
-    }
-    if (entry.count >= maxRequests) {
-      return res.status(429).json({ error: 'Too many requests. Please wait a moment and try again.' });
-    }
-    entry.count += 1;
-    return next();
-  };
+export function generateOtpCode(): string {
+  return String(crypto.randomInt(100000, 1000000));
 }
 
-export function requireAdmin(req: Request, res: Response, next: NextFunction) {
+export function hashOtpCode(
+  email: string,
+  eventSlug: string,
+  code: string,
+  salt: string
+): string | null {
+  const secret = getSessionSecret();
+  if (!secret) return null;
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`${email.trim().toLowerCase()}|${eventSlug.trim()}|${salt}|${code.trim()}`)
+    .digest('hex');
+}
+
+export async function checkDbRateLimit(
+  client: SupabaseClient,
+  key: string,
+  maxRequests: number,
+  windowSeconds: number
+): Promise<{ allowed: boolean; count: number; unavailable?: boolean }> {
+  try {
+    const { data, error } = await client.rpc('check_rate_limit', {
+      p_key: key,
+      p_max: maxRequests,
+      p_window_seconds: windowSeconds,
+    });
+    if (error || !data || !Array.isArray(data) || data.length === 0) {
+      return { allowed: false, count: maxRequests, unavailable: true };
+    }
+    const row = data[0] as { allowed: boolean; current_count: number };
+    return { allowed: Boolean(row.allowed), count: Number(row.current_count || 0) };
+  } catch {
+    return { allowed: false, count: maxRequests, unavailable: true };
+  }
+}
+
+export function extractClientIp(req: Request): string {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim().slice(0, 64);
+  }
+  return (req.ip || 'unknown').slice(0, 64);
+}
+
+async function authenticateOrganizerRequest(
+  req: Request,
+  res: Response,
+  requiredRole: AuthRole
+): Promise<AuthenticatedOrganizer | null> {
+  if (!getSessionSecret()) {
+    res.status(503).json({
+      error: 'Server configuration error: SESSION_SECRET must be configured in production.',
+    });
+    return null;
+  }
+  if (!supabaseAdmin) {
+    res.status(503).json({
+      error: 'Server configuration error: Supabase credentials are missing.',
+    });
+    return null;
+  }
+
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Administrator authentication required.' });
+    res.status(401).json({ error: 'Organizer authentication required.' });
+    return null;
   }
+
   const token = authHeader.slice('Bearer '.length).trim();
-  const payload = verifyAdminToken(token);
+  const payload = verifyOrganizerToken(token);
   if (!payload) {
-    return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+    res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+    return null;
   }
-  res.locals.adminRole = payload.role;
+
+  const { data: orgData, error } = await supabaseAdmin
+    .from('organizers')
+    .select('user_id, email, full_name, role, disabled, token_version')
+    .eq('user_id', payload.uid)
+    .maybeSingle();
+
+  const org = orgData as OrganizerRow | null;
+  if (error || !org) {
+    res.status(401).json({ error: 'Organizer account not found. Please sign in again.' });
+    return null;
+  }
+  if (org.disabled) {
+    res.status(401).json({ error: 'This organizer account has been disabled.' });
+    return null;
+  }
+  if (org.token_version !== payload.tv) {
+    res.status(401).json({ error: 'Session invalidated. Please sign in again.' });
+    return null;
+  }
+  if (requiredRole === 'superadmin' && org.role !== 'superadmin') {
+    res.status(403).json({ error: 'Superadmin privileges required for this action.' });
+    return null;
+  }
+
+  const authenticated: AuthenticatedOrganizer = {
+    userId: org.user_id,
+    email: org.email,
+    fullName: org.full_name,
+    role: org.role,
+    tokenVersion: org.token_version,
+  };
+  res.locals.organizer = authenticated;
+  res.locals.adminRole = org.role;
+  return authenticated;
+}
+
+export async function requireAdmin(req: Request, res: Response, next: NextFunction) {
+  const org = await authenticateOrganizerRequest(req, res, 'admin');
+  if (!org) return;
   return next();
 }
 
-export function requireSuperadmin(req: Request, res: Response, next: NextFunction) {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Superadmin authentication required.' });
-  }
-  const token = authHeader.slice('Bearer '.length).trim();
-  const payload = verifyAdminToken(token);
-  if (!payload) {
-    return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
-  }
-  if (payload.role !== 'superadmin') {
-    return res.status(403).json({ error: 'Superadmin privileges required for this action.' });
-  }
-  res.locals.adminRole = payload.role;
+export async function requireSuperadmin(req: Request, res: Response, next: NextFunction) {
+  const org = await authenticateOrganizerRequest(req, res, 'superadmin');
+  if (!org) return;
   return next();
 }
