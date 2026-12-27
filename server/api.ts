@@ -824,8 +824,8 @@ export function createApiApp() {
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
       return res.status(400).json({ error: 'Only JPG, PNG, or WebP images are allowed.' });
     }
-    if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > 52_428_800) {
-      return res.status(400).json({ error: 'Image size must be between 1 byte and 50 MB.' });
+    if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > 5_242_880) {
+      return res.status(400).json({ error: 'Compressed gallery image must be under 5 MB.' });
     }
 
     const storageBucket = supabaseAdmin.storage?.from('face-of-the-fest');
@@ -901,8 +901,8 @@ export function createApiApp() {
           });
         }
         photoBuffer = Buffer.from(await blob.arrayBuffer());
-        if (photoBuffer.length < 12 || photoBuffer.length > 52_428_800) {
-          return res.status(400).json({ error: 'Image must be between 12 bytes and 50 MB.' });
+        if (photoBuffer.length < 12 || photoBuffer.length > 5_242_880) {
+          return res.status(400).json({ error: 'Compressed gallery image must be between 12 bytes and 5 MB.' });
         }
       } else {
         const photoInput = body.photo as { dataUrl?: unknown; base64?: unknown } | undefined;

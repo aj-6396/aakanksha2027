@@ -2,16 +2,21 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Camera, CheckCircle2, Upload, X } from 'lucide-react';
 import { TurnstileWidget } from './TurnstileWidget';
 import {
-  preparePhotoPreview,
+  prepareCompressedGalleryPhoto,
   readFileAsDataUrl,
-  type PreparedPhotoPreview,
+  type PreparedGalleryPhoto,
 } from '../lib/imageUpload';
 import { getPublicSupabaseClient } from '../lib/supabasePublic';
+
+function formatByteSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
 
 export function GalleryUploadModal({ onClose }: { onClose: () => void }) {
   const [uploaderName, setUploaderName] = useState('');
   const [caption, setCaption] = useState('');
-  const [photo, setPhoto] = useState<PreparedPhotoPreview | null>(null);
+  const [photo, setPhoto] = useState<PreparedGalleryPhoto | null>(null);
   const [processing, setProcessing] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
@@ -34,11 +39,11 @@ export function GalleryUploadModal({ onClose }: { onClose: () => void }) {
     setError(null);
     setProcessing(true);
     try {
-      const prepared = await preparePhotoPreview(file);
+      const prepared = await prepareCompressedGalleryPhoto(file);
       setPhoto(prepared);
     } catch (err) {
       setPhoto(null);
-      setError(err instanceof Error ? err.message : 'Could not read image file.');
+      setError(err instanceof Error ? err.message : 'Could not compress image file.');
     } finally {
       setProcessing(false);
     }
@@ -58,7 +63,7 @@ export function GalleryUploadModal({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     setError(null);
 
-    if (!photo?.originalFile) {
+    if (!photo?.compressedFile) {
       setError('Please select a photo (JPG, PNG, or WebP) to upload.');
       return;
     }
@@ -75,7 +80,7 @@ export function GalleryUploadModal({ onClose }: { onClose: () => void }) {
         body: JSON.stringify({
           turnstileToken,
           mimeType: photo.mimeType,
-          fileSize: photo.originalByteSize,
+          fileSize: photo.compressedByteSize,
         }),
       });
       const initData = (await initRes.json()) as {
@@ -104,7 +109,7 @@ export function GalleryUploadModal({ onClose }: { onClose: () => void }) {
       ) {
         const { error: storageErr } = await supa.storage
           .from('face-of-the-fest')
-          .uploadToSignedUrl(initData.storagePath, initData.signedToken, photo.originalFile, {
+          .uploadToSignedUrl(initData.storagePath, initData.signedToken, photo.compressedFile, {
             contentType: photo.mimeType,
           });
         if (storageErr) {
@@ -118,11 +123,11 @@ export function GalleryUploadModal({ onClose }: { onClose: () => void }) {
           photoProofToken: initData.proofToken,
         };
       } else {
-        if (photo.originalByteSize > 2_800_000) {
-          setError('Direct large-file upload is currently unavailable; please try again shortly.');
+        if (photo.compressedByteSize > 2_800_000) {
+          setError('Compressed file still exceeds inline upload limit; please try another photo.');
           return;
         }
-        const dataUrl = await readFileAsDataUrl(photo.originalFile);
+        const dataUrl = await readFileAsDataUrl(photo.compressedFile);
         uploadPayload = {
           uploaderName: uploaderName.trim(),
           caption: caption.trim(),
@@ -185,7 +190,7 @@ export function GalleryUploadModal({ onClose }: { onClose: () => void }) {
                 Share a Moment to Gallery
               </h2>
               <p className="text-xs text-slate-400">
-                Saves original full-resolution photos directly to AAKANKSHA 2027 Drive Gallery.
+                Automatically compressed for fast upload &amp; viewing in AAKANKSHA 2027 Drive Gallery.
               </p>
             </div>
           </div>
@@ -250,10 +255,10 @@ export function GalleryUploadModal({ onClose }: { onClose: () => void }) {
                 >
                   <Upload className="w-6 h-6 text-amber-300" />
                   <span className="text-xs font-semibold text-white">
-                    {processing ? 'Preparing preview...' : 'Tap or click to choose image'}
+                    {processing ? 'Compressing & preparing preview...' : 'Tap or click to choose image'}
                   </span>
                   <span className="text-[11px] text-slate-400">
-                    Uploaded in full original quality (up to 50 MB)
+                    Auto-compressed up to 1920px JPEG (accepts files up to 50 MB)
                   </span>
                   <input
                     id="home-gallery-file"
@@ -273,11 +278,9 @@ export function GalleryUploadModal({ onClose }: { onClose: () => void }) {
                   <div className="min-w-0 flex-1 space-y-1">
                     <p className="text-xs font-semibold text-white truncate">{photo.fileName}</p>
                     <p className="text-[11px] text-emerald-300">
-                      Original ({photo.width}×{photo.height} ·{' '}
-                      {photo.originalByteSize >= 1024 * 1024
-                        ? `${(photo.originalByteSize / (1024 * 1024)).toFixed(2)} MB`
-                        : `${(photo.originalByteSize / 1024).toFixed(0)} KB`}
-                      )
+                      Compressed ({photo.width}×{photo.height} ·{' '}
+                      {formatByteSize(photo.compressedByteSize)} from{' '}
+                      {formatByteSize(photo.originalByteSize)})
                     </p>
                     <button
                       type="button"

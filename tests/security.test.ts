@@ -1672,6 +1672,17 @@ describe('Phase 1 Security & Access Controls', () => {
       expect(nonImageRes.status).toBe(400);
       expect(driveUploads).toHaveLength(0);
 
+      // 3b. Oversized uncompressed payload (>5 MB) is rejected on gallery upload-init
+      const uncompressedRejectRes = await sendAppRequest(app, 'POST', '/api/gallery/upload-init', {
+        headers: { 'x-forwarded-for': '198.51.100.44' },
+        body: {
+          mimeType: 'image/jpeg',
+          fileSize: 8 * 1024 * 1024,
+          turnstileToken: 'ok-token',
+        },
+      });
+      expect(uncompressedRejectRes.status).toBe(400);
+
       // 4. Signed upload-init -> Storage hop -> Drive upload into Gallery folder -> temp Storage cleaned up
       const initRes = await sendAppRequest(app, 'POST', '/api/gallery/upload-init', {
         headers: { 'x-forwarded-for': '198.51.100.43' },
