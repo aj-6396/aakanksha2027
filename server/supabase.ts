@@ -375,7 +375,8 @@ export const DEFAULT_SITE_SETTINGS_ROW: SiteSettingsRow = {
   show_registration_banner: true,
   brochure_url: '',
   contact_email: 'isc.aakanksha@bhu.ac.in',
-  contact_phones: '',
+  contact_phones:
+    'Rohan Raj (+91 7488433925), Vinay Kumar Maurya (+91 8303557953), Aman Narwar (+91 6378050013), Shubham Kumar Gond (+91 7275480679)',
 };
 
 export function serializeSiteSettings(row: SiteSettingsRow) {

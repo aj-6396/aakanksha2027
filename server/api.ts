@@ -1873,7 +1873,7 @@ export function createApiApp() {
       body.contactEmail !== undefined ? cleanText(body.contactEmail, 120) : existing.contact_email;
     const contactPhones =
       body.contactPhones !== undefined
-        ? cleanText(body.contactPhones, 140)
+        ? cleanText(body.contactPhones, 300)
         : existing.contact_phones;
 
     if (!datesBadge || !heroTagline || !contactEmail) {

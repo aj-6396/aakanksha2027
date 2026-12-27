@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2, Mail, MapPin, Pencil, Phone } from 'lucide-react';
-import { useSiteSettings } from '../hooks/useSiteSettings';
+import { parseHelplineContacts, useSiteSettings } from '../hooks/useSiteSettings';
 import { TurnstileWidget } from '../components/TurnstileWidget';
 import { useOrganizerAuth } from '../context/OrganizerAuthContext';
 import { SiteSettingsEditModal } from '../components/InlineEditModals';
@@ -96,10 +96,25 @@ export function ContactPage() {
           <p className="text-sm text-slate-300">{settings.contactEmail}</p>
         </div>
         {settings.contactPhones && (
-          <div className="stage-glass p-6 border border-white/10 rounded-2xl space-y-2">
+          <div className="stage-glass p-6 border border-white/10 rounded-2xl space-y-2.5">
             <Phone className="w-5 h-5 text-fuchsia-400" />
-            <h2 className="font-display text-base font-bold text-white">Helpline</h2>
-            <p className="text-sm text-slate-300 tabular-nums">{settings.contactPhones}</p>
+            <h2 className="font-display text-base font-bold text-white">Helpdesk</h2>
+            <ul className="space-y-1.5 text-sm text-slate-300 tabular-nums">
+              {parseHelplineContacts(settings.contactPhones).map((item) => (
+                <li key={item.label}>
+                  {item.telHref ? (
+                    <a
+                      href={item.telHref}
+                      className="hover:text-amber-300 transition-colors"
+                    >
+                      {item.label}
+                    </a>
+                  ) : (
+                    item.label
+                  )}
+                </li>
+              ))}
+            </ul>
           </div>
         )}
       </div>

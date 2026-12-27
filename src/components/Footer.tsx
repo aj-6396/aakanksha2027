@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { SafeImage } from './SafeImage';
-import { useSiteSettings } from '../hooks/useSiteSettings';
+import { parseHelplineContacts, useSiteSettings } from '../hooks/useSiteSettings';
 import { openConsentPrompt } from '../lib/consent';
 
 export function Footer() {
@@ -96,7 +96,22 @@ export function Footer() {
             <div className="text-sm text-slate-400 space-y-1">
               <p>Email: {settings.contactEmail}</p>
               {settings.contactPhones && (
-                <p className="tabular-nums">Helpline: {settings.contactPhones}</p>
+                <div className="space-y-0.5 pt-0.5 tabular-nums">
+                  <p className="text-slate-300 font-medium">Helpline:</p>
+                  {parseHelplineContacts(settings.contactPhones)
+                    .slice(0, 2)
+                    .map((item) => (
+                      <p key={item.label}>
+                        {item.telHref ? (
+                          <a href={item.telHref} className="hover:text-white transition-colors">
+                            {item.label}
+                          </a>
+                        ) : (
+                          item.label
+                        )}
+                      </p>
+                    ))}
+                </div>
               )}
             </div>
           </div>
