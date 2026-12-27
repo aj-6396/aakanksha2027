@@ -1133,12 +1133,32 @@ export function createApiApp() {
     const shortDescription = cleanText(body.shortDescription, 300);
     const image = cleanText(body.image, 200) || '/img/events/miscallenous.jpeg';
     const extraFieldLabel = cleanText(body.extraFieldLabel, 80) || 'Performance / Entry Track';
-    const minTeamSize = Math.max(
-      1,
-      Number(body.minTeamSize) || (participationType === 'Group' ? 2 : 1)
-    );
-    const maxTeamSize = Math.max(minTeamSize, Number(body.maxTeamSize) || minTeamSize);
-    const maxAccompanists = Math.max(0, Number(body.maxAccompanists) || 0);
+    const minTeamSizeRaw =
+      body.minTeamSize !== undefined
+        ? Number(body.minTeamSize)
+        : participationType === 'Group'
+        ? 2
+        : 1;
+    const maxTeamSizeRaw =
+      body.maxTeamSize !== undefined ? Number(body.maxTeamSize) : minTeamSizeRaw;
+    const maxAccompanistsRaw =
+      body.maxAccompanists !== undefined ? Number(body.maxAccompanists) : 0;
+
+    if (!Number.isInteger(minTeamSizeRaw) || minTeamSizeRaw < 1 || minTeamSizeRaw > 30) {
+      return res.status(400).json({ error: 'Minimum team size must be an integer between 1 and 30.' });
+    }
+    if (!Number.isInteger(maxTeamSizeRaw) || maxTeamSizeRaw < minTeamSizeRaw || maxTeamSizeRaw > 30) {
+      return res.status(400).json({
+        error: 'Maximum team size must be an integer between minimum team size and 30.',
+      });
+    }
+    if (!Number.isInteger(maxAccompanistsRaw) || maxAccompanistsRaw < 0 || maxAccompanistsRaw > 15) {
+      return res.status(400).json({ error: 'Max accompanists must be an integer between 0 and 15.' });
+    }
+
+    const minTeamSize = participationType === 'Solo' ? 1 : Math.max(2, minTeamSizeRaw);
+    const maxTeamSize = participationType === 'Solo' ? 1 : Math.max(minTeamSize, maxTeamSizeRaw);
+    const maxAccompanists = maxAccompanistsRaw;
     const allottedMinutes = body.allottedMinutes ? Math.max(1, Number(body.allottedMinutes)) : null;
 
     if (title.length < 3 || !VALID_CATEGORIES.has(category) || shortDescription.length < 10) {
@@ -1258,19 +1278,72 @@ export function createApiApp() {
       body.shortDescription !== undefined
         ? cleanText(body.shortDescription, 300)
         : existing.short_description;
+    const image =
+      body.image !== undefined ? cleanText(body.image, 200) || existing.image : existing.image;
     const registrationOpen =
       typeof body.registrationOpen === 'boolean'
         ? body.registrationOpen
         : existing.registration_open;
     const allottedMinutes =
-      body.allottedMinutes === null
+      body.allottedMinutes === null || body.allottedMinutes === ''
         ? null
         : body.allottedMinutes !== undefined
         ? Math.max(1, Number(body.allottedMinutes) || 1)
         : existing.allotted_minutes;
-    const rules = Array.isArray(body.rules)
+    const parsedRules = Array.isArray(body.rules)
       ? body.rules.map((r) => cleanText(r, 300)).filter(Boolean)
-      : existing.rules;
+      : null;
+
+    let participationType: 'Solo' | 'Group' =
+      existing.participation_type === 'Group' ? 'Group' : 'Solo';
+    if (body.participationType !== undefined) {
+      if (body.participationType !== 'Solo' && body.participationType !== 'Group') {
+        return res.status(400).json({ error: 'Participation type must be Solo or Group.' });
+      }
+      participationType = body.participationType;
+    }
+
+    let minTeamSize = existing.min_team_size || 1;
+    let maxTeamSize = existing.max_team_size || minTeamSize;
+    if (participationType === 'Solo') {
+      minTeamSize = 1;
+      maxTeamSize = 1;
+    } else {
+      const requestedMin =
+        body.minTeamSize !== undefined
+          ? Number(body.minTeamSize)
+          : existing.participation_type === 'Group'
+          ? existing.min_team_size
+          : 2;
+      const requestedMax =
+        body.maxTeamSize !== undefined
+          ? Number(body.maxTeamSize)
+          : Math.max(requestedMin, existing.max_team_size || requestedMin);
+
+      if (!Number.isInteger(requestedMin) || requestedMin < 2 || requestedMin > 30) {
+        return res
+          .status(400)
+          .json({ error: 'Group minimum participants must be an integer between 2 and 30.' });
+      }
+      if (!Number.isInteger(requestedMax) || requestedMax < requestedMin || requestedMax > 30) {
+        return res.status(400).json({
+          error: 'Group maximum participants must be an integer between minimum size and 30.',
+        });
+      }
+      minTeamSize = requestedMin;
+      maxTeamSize = requestedMax;
+    }
+
+    let maxAccompanists = existing.max_accompanists ?? 0;
+    if (body.maxAccompanists !== undefined) {
+      const requestedAccomp = Number(body.maxAccompanists);
+      if (!Number.isInteger(requestedAccomp) || requestedAccomp < 0 || requestedAccomp > 15) {
+        return res
+          .status(400)
+          .json({ error: 'Max accompanists must be an integer between 0 and 15.' });
+      }
+      maxAccompanists = requestedAccomp;
+    }
 
     if (!title || !scheduleDate || !venue) {
       return res.status(400).json({ error: 'Title, schedule date, and venue cannot be empty.' });
@@ -1280,6 +1353,11 @@ export function createApiApp() {
       .from('events')
       .update({
         title,
+        participation_type: participationType,
+        min_team_size: minTeamSize,
+        max_team_size: maxTeamSize,
+        max_accompanists: maxAccompanists,
+        image,
         schedule_date: scheduleDate,
         schedule_time: scheduleTime,
         phase,
@@ -1287,7 +1365,7 @@ export function createApiApp() {
         short_description: shortDescription,
         registration_open: registrationOpen,
         allotted_minutes: allottedMinutes,
-        rules,
+        rules: parsedRules && parsedRules.length > 0 ? parsedRules : existing.rules,
         updated_at: new Date().toISOString(),
       })
       .eq('slug', slug)
@@ -1309,7 +1387,14 @@ export function createApiApp() {
       action: 'event.update',
       targetType: 'event',
       targetId: slug,
-      details: { title, registrationOpen },
+      details: {
+        title,
+        participationType,
+        minTeamSize,
+        maxTeamSize,
+        maxAccompanists,
+        registrationOpen,
+      },
     });
 
     return res.json({ event: serializeEvent(updated as EventRow, count ?? 0) });

@@ -259,6 +259,14 @@ export function EventEditModal({
   const [participationType, setParticipationType] = useState<'Solo' | 'Group'>(
     event?.participationType || 'Solo'
   );
+  const [minTeamSize, setMinTeamSize] = useState(
+    String(event?.minTeamSize || (event?.participationType === 'Group' ? 2 : 1))
+  );
+  const [maxTeamSize, setMaxTeamSize] = useState(
+    String(event?.maxTeamSize || event?.minTeamSize || 1)
+  );
+  const [maxAccompanists, setMaxAccompanists] = useState(String(event?.maxAccompanists ?? 0));
+  const [image, setImage] = useState(event?.image || '/img/events/miscallenous.jpeg');
   const [scheduleDate, setScheduleDate] = useState(event?.scheduleDate || 'To Be Announced');
   const [scheduleTime, setScheduleTime] = useState(event?.scheduleTime || 'New Lecture Theatre Complex, I.Sc., BHU');
   const [phase, setPhase] = useState(event?.phase || 'Phase 2 (Stage & Auditions)');
@@ -295,6 +303,10 @@ export function EventEditModal({
           title,
           category,
           participationType,
+          minTeamSize: participationType === 'Group' ? Number(minTeamSize) : 1,
+          maxTeamSize: participationType === 'Group' ? Number(maxTeamSize) : 1,
+          maxAccompanists: Number(maxAccompanists || 0),
+          image,
           scheduleDate,
           scheduleTime,
           phase,
@@ -373,8 +385,8 @@ export function EventEditModal({
           />
         </div>
 
-        {isNew && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {isNew && (
             <div className="space-y-1">
               <label className="font-semibold text-slate-300">Cultural Wing *</label>
               <select
@@ -389,19 +401,75 @@ export function EventEditModal({
                 ))}
               </select>
             </div>
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-300">Format</label>
-              <select
-                value={participationType}
-                onChange={(e) => setParticipationType(e.target.value as 'Solo' | 'Group')}
-                className="w-full px-3.5 py-2.5 text-sm bg-[#07070D] border border-white/15 rounded-xl text-white"
-              >
-                <option value="Solo">Solo</option>
-                <option value="Group">Group</option>
-              </select>
-            </div>
+          )}
+          <div className="space-y-1">
+            <label className="font-semibold text-slate-300">Registration Format</label>
+            <select
+              value={participationType}
+              onChange={(e) => {
+                const next = e.target.value as 'Solo' | 'Group';
+                setParticipationType(next);
+                if (next === 'Solo') {
+                  setMinTeamSize('1');
+                  setMaxTeamSize('1');
+                } else {
+                  setMinTeamSize((prev) => (Number(prev) >= 2 ? prev : '2'));
+                  setMaxTeamSize((prev) => (Number(prev) >= 2 ? prev : '6'));
+                }
+              }}
+              className="w-full px-3.5 py-2.5 text-sm bg-[#07070D] border border-white/15 rounded-xl text-white"
+            >
+              <option value="Solo">Solo</option>
+              <option value="Group">Group</option>
+            </select>
           </div>
-        )}
+          <div className="space-y-1">
+            <label className="font-semibold text-slate-300">Max Accompanists (0–15)</label>
+            <input
+              type="number"
+              min={0}
+              max={15}
+              value={maxAccompanists}
+              onChange={(e) => setMaxAccompanists(e.target.value)}
+              className={INPUT_CLASS}
+            />
+          </div>
+          {participationType === 'Group' && (
+            <>
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-300">Min Participants (2–30)</label>
+                <input
+                  type="number"
+                  min={2}
+                  max={30}
+                  value={minTeamSize}
+                  onChange={(e) => setMinTeamSize(e.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-300">Max Participants (2–30)</label>
+                <input
+                  type="number"
+                  min={2}
+                  max={30}
+                  value={maxTeamSize}
+                  onChange={(e) => setMaxTeamSize(e.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+            </>
+          )}
+          <div className="space-y-1 sm:col-span-2">
+            <label className="font-semibold text-slate-300">Cover Image URL</label>
+            <input
+              type="text"
+              value={image}
+              onChange={(e) => setImage(e.target.value)}
+              className={INPUT_CLASS}
+            />
+          </div>
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">

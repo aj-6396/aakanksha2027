@@ -1230,4 +1230,57 @@ describe('Phase 1 Security & Access Controls', () => {
     expect(groupOk.body.registration.teamMembers).toEqual(['Neha Gupta', 'Saurabh Tiwari']);
     expect(groupOk.body.registration.accompaniment).toBe('Vikram Patel (2425ISC088 · Flute)');
   });
+
+  it('allows authorized organizers to update individual event registration form settings and rejects invalid limits', async () => {
+    const app = createApiApp();
+    const superLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
+      body: {
+        email: 'super@bhu.ac.in',
+        password: 'SuperSecurePass!2027',
+        turnstileToken: 'ok-token',
+      },
+    });
+    expect(superLogin.status).toBe(200);
+    const superHeaders = { Authorization: `Bearer ${superLogin.body.token}` };
+
+    // Reject invalid limits (maxAccompanists > 15, Group minTeamSize < 2, maxTeamSize < minTeamSize)
+    expect(
+      (await sendAppRequest(app, 'PATCH', '/api/admin/events/classical-vocal-solo', {
+        headers: superHeaders,
+        body: { maxAccompanists: 99 },
+      })).status
+    ).toBe(400);
+    expect(
+      (await sendAppRequest(app, 'PATCH', '/api/admin/events/classical-vocal-solo', {
+        headers: superHeaders,
+        body: { participationType: 'Group', minTeamSize: 1, maxTeamSize: 4 },
+      })).status
+    ).toBe(400);
+    expect(
+      (await sendAppRequest(app, 'PATCH', '/api/admin/events/classical-vocal-solo', {
+        headers: superHeaders,
+        body: { participationType: 'Group', minTeamSize: 5, maxTeamSize: 3 },
+      })).status
+    ).toBe(400);
+
+    // Valid update converts Solo event limits + accompanists + rules cleanly
+    const patchRes = await sendAppRequest(app, 'PATCH', '/api/admin/events/classical-vocal-solo', {
+      headers: superHeaders,
+      body: {
+        participationType: 'Group',
+        minTeamSize: 3,
+        maxTeamSize: 5,
+        maxAccompanists: 4,
+        allottedMinutes: 12,
+        rules: ['Updated rule 1', 'Updated rule 2'],
+      },
+    });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.event.participationType).toBe('Group');
+    expect(patchRes.body.event.minTeamSize).toBe(3);
+    expect(patchRes.body.event.maxTeamSize).toBe(5);
+    expect(patchRes.body.event.maxAccompanists).toBe(4);
+    expect(patchRes.body.event.allottedMinutes).toBe(12);
+    expect(patchRes.body.event.rules).toEqual(['Updated rule 1', 'Updated rule 2']);
+  });
 });
