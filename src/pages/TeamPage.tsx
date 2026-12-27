@@ -63,6 +63,43 @@ export function TeamPage() {
     return subscribeLiveTables(['team_members'], loadTeam);
   }, [loadTeam]);
 
+  const renderPatronCard = (member: TeamMemberRecord) => (
+    <div
+      key={member.id ?? `${member.groupType}-${member.name}`}
+      className="relative stage-glass flex flex-col items-center text-center gap-4 p-6 sm:p-7 border border-white/10 rounded-2xl hover:border-amber-400/40 transition-colors"
+    >
+      {editMode && member.id && (
+        <button
+          type="button"
+          onClick={() => setEditingMember(member)}
+          aria-label={`Edit ${member.name}`}
+          className="absolute top-3 right-3 inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-lg bg-fuchsia-500/20 text-fuchsia-200 border border-fuchsia-400/35 hover:bg-fuchsia-500/30"
+        >
+          <Pencil className="w-3 h-3" /> Edit
+        </button>
+      )}
+      <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden bg-[#131426] border-2 border-amber-400/35 shrink-0 shadow-lg shadow-black/40">
+        <SafeImage
+          src={member.image}
+          alt={member.name}
+          className="w-full h-full object-cover object-top"
+          fallbackLabel={member.name}
+        />
+      </div>
+      <div className="min-w-0 space-y-1">
+        <p
+          className={`text-xs font-semibold uppercase tracking-wider ${
+            member.groupType === 'advisors' ? 'text-amber-300' : 'text-violet-300'
+          }`}
+        >
+          {member.role}
+        </p>
+        <h3 className="font-display text-lg sm:text-xl font-bold text-white">{member.name}</h3>
+        <p className="text-xs sm:text-sm text-slate-400">{member.dept}</p>
+      </div>
+    </div>
+  );
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-16">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -93,46 +130,22 @@ export function TeamPage() {
         <h2 className="font-display text-xl font-bold text-white pb-3 border-b border-white/10">
           Institute of Science Patrons & Advisors
         </h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {[...leadership, ...advisors].map((member) => (
-            <div
-              key={member.id ?? `${member.groupType}-${member.name}`}
-              className="relative stage-glass flex flex-col items-center text-center gap-4 p-6 sm:p-7 border border-white/10 rounded-2xl hover:border-amber-400/40 transition-colors"
-            >
-              {editMode && member.id && (
-                <button
-                  type="button"
-                  onClick={() => setEditingMember(member)}
-                  aria-label={`Edit ${member.name}`}
-                  className="absolute top-3 right-3 inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-lg bg-fuchsia-500/20 text-fuchsia-200 border border-fuchsia-400/35 hover:bg-fuchsia-500/30"
-                >
-                  <Pencil className="w-3 h-3" /> Edit
-                </button>
-              )}
-              <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden bg-[#131426] border-2 border-amber-400/35 shrink-0 shadow-lg shadow-black/40">
-                <SafeImage
-                  src={member.image}
-                  alt={member.name}
-                  className="w-full h-full object-cover object-top"
-                  fallbackLabel={member.name}
-                />
-              </div>
-              <div className="min-w-0 space-y-1">
-                <p
-                  className={`text-xs font-semibold uppercase tracking-wider ${
-                    member.groupType === 'advisors' ? 'text-amber-300' : 'text-violet-300'
-                  }`}
-                >
-                  {member.role}
-                </p>
-                <h3 className="font-display text-lg sm:text-xl font-bold text-white">
-                  {member.name}
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-400">{member.dept}</p>
-              </div>
-            </div>
-          ))}
-        </div>
+        {leadership.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 max-w-4xl mx-auto">
+            {leadership.map(renderPatronCard)}
+          </div>
+        )}
+        {advisors.length > 0 && (
+          <div
+            className={
+              advisors.length === 1
+                ? 'max-w-md mx-auto'
+                : 'grid grid-cols-1 sm:grid-cols-2 gap-6 max-w-4xl mx-auto'
+            }
+          >
+            {advisors.map(renderPatronCard)}
+          </div>
+        )}
       </section>
 
       {/* Web Team */}
@@ -148,7 +161,7 @@ export function TeamPage() {
             className={`grid gap-6 ${
               webTeam.length >= 3
                 ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-                : 'grid-cols-1 sm:grid-cols-2'
+                : 'grid-cols-1 sm:grid-cols-2 max-w-4xl mx-auto'
             }`}
           >
             {webTeam.map((member) => (
