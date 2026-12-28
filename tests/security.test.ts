@@ -1,6 +1,7 @@
 import { EventEmitter } from 'events';
 import { PassThrough } from 'stream';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { pushTransport } from '../server/push.ts';
 
 type TableName =
   | 'events'
@@ -13,6 +14,7 @@ type TableName =
   | 'contact_messages'
   | 'organizers'
   | 'audit_logs'
+  | 'push_subscriptions'
   | 'rate_limits';
 
 interface MockDbState {
@@ -25,6 +27,7 @@ interface MockDbState {
   contact_messages: Record<string, unknown>[];
   organizers: Record<string, unknown>[];
   audit_logs: Record<string, unknown>[];
+  push_subscriptions: Record<string, unknown>[];
   rate_limits: Map<string, { count: number; reset_at: number }>;
   passwords: Map<string, string>;
   invitedEmails: { email: string; redirectTo?: string }[];
@@ -45,6 +48,7 @@ const mockState = vi.hoisted((): MockDbState => ({
   contact_messages: [],
   organizers: [],
   audit_logs: [],
+  push_subscriptions: [],
   rate_limits: new Map(),
   passwords: new Map(),
   invitedEmails: [],
@@ -59,6 +63,7 @@ const mockState = vi.hoisted((): MockDbState => ({
     sponsors: 100,
     contact_messages: 100,
     audit_logs: 100,
+    push_subscriptions: 100,
   },
 }));
 
@@ -120,13 +125,16 @@ function createQueryBuilder(table: TableName) {
       const items = Array.isArray(payload) ? payload : [payload];
       const upserted: Record<string, unknown>[] = [];
       for (const item of items) {
-        const keyCol = table === 'organizers' ? 'user_id' : 'id';
+        const keyCol =
+          table === 'organizers' ? 'user_id' : table === 'push_subscriptions' ? 'endpoint' : 'id';
         const idx = rows.findIndex((r) => r[keyCol] === item[keyCol]);
         if (idx >= 0) {
           rows[idx] = { ...rows[idx], ...item };
           upserted.push(rows[idx]);
         } else {
-          const copy = { created_at: new Date().toISOString(), ...item };
+          const nextId = (mockState.nextIds[table] ?? 1) + 1;
+          mockState.nextIds[table] = nextId;
+          const copy = { id: item.id ?? nextId, created_at: new Date().toISOString(), ...item };
           rows.push(copy);
           upserted.push(copy);
         }
@@ -152,7 +160,7 @@ function createQueryBuilder(table: TableName) {
     }
 
     // select
-    matched = [...matched];
+    matched = matched.map((r) => ({ ...r }));
     for (let i = orderBys.length - 1; i >= 0; i -= 1) {
       const { col, asc } = orderBys[i];
       matched.sort((a, b) => {
@@ -226,6 +234,10 @@ function createQueryBuilder(table: TableName) {
     },
     is: (col: string, val: unknown) => {
       filters.push((r) => (r[col] ?? null) === val);
+      return builder;
+    },
+    in: (col: string, vals: unknown[]) => {
+      filters.push((r) => vals.includes(r[col]));
       return builder;
     },
     or: () => builder,
@@ -617,6 +629,7 @@ function seedDefaultFixtures() {
     ['coord@bhu.ac.in', 'CoordSecurePass!2027'],
   ]);
   mockState.audit_logs = [];
+  mockState.push_subscriptions = [];
   mockState.rate_limits = new Map();
   mockState.invitedEmails = [];
   mockState.signedOutUserIds = [];
@@ -1781,6 +1794,150 @@ describe('Phase 1 Security & Access Controls', () => {
       delete process.env.GOOGLE_DRIVE_WEBHOOK_URL;
       delete process.env.GOOGLE_DRIVE_WEBHOOK_SECRET;
       mockState.storageObjects.clear();
+    }
+  });
+
+  it('subscribes devices, dispatches push alerts for notices and saved events, prunes expired endpoints, and authorizes broadcasts', async () => {
+    const app = createApiApp();
+    const vapidKeys = pushTransport.generateVAPIDKeys();
+    process.env.VAPID_PUBLIC_KEY = vapidKeys.publicKey;
+    process.env.VAPID_PRIVATE_KEY = vapidKeys.privateKey;
+    process.env.VAPID_SUBJECT = 'mailto:aakanksha@bhu.ac.in';
+
+    const sentTargets: Array<{ endpoint: string; payload: { title: string; body: string; url: string } }> = [];
+    const sendSpy = vi.spyOn(pushTransport, 'sendNotification').mockImplementation(async (sub, data) => {
+      if (sub.endpoint === 'https://push.example/expired-device') {
+        throw Object.assign(new Error('Gone'), { statusCode: 410 });
+      }
+      sentTargets.push({
+        endpoint: sub.endpoint,
+        payload: JSON.parse(String(data)),
+      });
+      return { statusCode: 201, body: '', headers: {} };
+    });
+
+    try {
+      const cfgRes = await sendAppRequest(app, 'GET', '/api/push/config');
+      expect(cfgRes.status).toBe(200);
+      expect(cfgRes.body.configured).toBe(true);
+      expect(cfgRes.body.publicKey).toBe(vapidKeys.publicKey);
+
+      // Reject invalid / insecure endpoints
+      const badSubRes = await sendAppRequest(app, 'POST', '/api/push/subscribe', {
+        body: {
+          subscription: {
+            endpoint: 'http://evil.example/push',
+            keys: { p256dh: 'short', auth: 'bad' },
+          },
+        },
+      });
+      expect(badSubRes.status).toBe(400);
+
+      // Device 1: saved 'classical-vocal-solo', wants notices & saved event alerts
+      const sub1 = await sendAppRequest(app, 'POST', '/api/push/subscribe', {
+        body: {
+          subscription: {
+            endpoint: 'https://push.example/device-1',
+            keys: { p256dh: 'p256dh_key_device_1_valid_value', auth: 'auth_dev_1' },
+          },
+          savedEventSlugs: ['classical-vocal-solo'],
+          notifyAnnouncements: true,
+          notifySavedEvents: true,
+        },
+      });
+      expect(sub1.status).toBe(200);
+      expect(sub1.body.savedCount).toBe(1);
+
+      // Device 2: did NOT save 'classical-vocal-solo', wants ONLY saved events (no notices)
+      const sub2 = await sendAppRequest(app, 'POST', '/api/push/subscribe', {
+        body: {
+          subscription: {
+            endpoint: 'https://push.example/device-2',
+            keys: { p256dh: 'p256dh_key_device_2_valid_value', auth: 'auth_dev_2' },
+          },
+          savedEventSlugs: ['drama'],
+          notifyAnnouncements: false,
+          notifySavedEvents: true,
+        },
+      });
+      expect(sub2.status).toBe(200);
+
+      // Device 3: expired (will return 410 on first send and get auto-pruned)
+      await sendAppRequest(app, 'POST', '/api/push/subscribe', {
+        body: {
+          subscription: {
+            endpoint: 'https://push.example/expired-device',
+            keys: { p256dh: 'p256dh_key_expired_valid_value', auth: 'auth_dev_3' },
+          },
+          savedEventSlugs: ['classical-vocal-solo'],
+          notifyAnnouncements: true,
+          notifySavedEvents: true,
+        },
+      });
+
+      const superLogin = await sendAppRequest(app, 'POST', '/api/admin/login', {
+        body: {
+          email: 'super@bhu.ac.in',
+          password: 'SuperSecurePass!2027',
+          turnstileToken: 'ok-token',
+        },
+      });
+      expect(superLogin.status).toBe(200);
+      const superHeaders = { Authorization: `Bearer ${superLogin.body.token}` };
+
+      // Publishing a notice sends push ONLY to announcement subscribers and prunes expired device
+      const annRes = await sendAppRequest(app, 'POST', '/api/admin/announcements', {
+        headers: superHeaders,
+        body: {
+          title: 'Reporting Time Updated',
+          summary: 'All Music prelims start at 9:30 AM.',
+          tag: 'Urgent',
+          link: '/events/music',
+          published: true,
+        },
+      });
+      expect(annRes.status).toBe(201);
+      expect(sentTargets.map((t) => t.endpoint)).toEqual(['https://push.example/device-1']);
+      expect(sentTargets[0].payload.title).toContain('Reporting Time Updated');
+      expect(sentTargets[0].payload.url).toBe('/events/music');
+      // Expired endpoint removed cleanly
+      expect(
+        mockState.push_subscriptions.some((r) => r.endpoint === 'https://push.example/expired-device')
+      ).toBe(false);
+
+      // Updating saved event schedule notifies ONLY Device 1 (not Device 2 which saved 'drama')
+      sentTargets.length = 0;
+      const evUpdateRes = await sendAppRequest(app, 'PATCH', '/api/admin/events/classical-vocal-solo', {
+        headers: superHeaders,
+        body: {
+          scheduleDate: '12 Feb 2027 · 10:00 AM',
+          venue: 'Swatantrata Bhawan',
+        },
+      });
+      expect(evUpdateRes.status).toBe(200);
+      expect(sentTargets).toHaveLength(1);
+      expect(sentTargets[0].endpoint).toBe('https://push.example/device-1');
+      expect(sentTargets[0].payload.url).toBe('/register/classical-vocal-solo');
+
+      // Direct push endpoint blocks anonymous callers and respects admin stats
+      expect((await sendAppRequest(app, 'POST', '/api/admin/push/send', { body: {} })).status).toBe(401);
+      const statsRes = await sendAppRequest(app, 'GET', '/api/admin/push/stats', {
+        headers: superHeaders,
+      });
+      expect(statsRes.status).toBe(200);
+      expect(statsRes.body.totalSubscribers).toBe(2);
+
+      // Unsubscribe removes device cleanly
+      const unsubRes = await sendAppRequest(app, 'POST', '/api/push/unsubscribe', {
+        body: { endpoint: 'https://push.example/device-2' },
+      });
+      expect(unsubRes.status).toBe(200);
+      expect(mockState.push_subscriptions).toHaveLength(1);
+    } finally {
+      sendSpy.mockRestore();
+      delete process.env.VAPID_PUBLIC_KEY;
+      delete process.env.VAPID_PRIVATE_KEY;
+      delete process.env.VAPID_SUBJECT;
     }
   });
 });

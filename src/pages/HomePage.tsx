@@ -43,6 +43,8 @@ import {
 import type { FestivalEvent } from '../data/events';
 import { GalleryUploadModal } from '../components/GalleryUploadModal';
 import { HeroAutoGallery } from '../components/HeroAutoGallery';
+import { PushNotificationButton } from '../components/PushNotificationButton';
+import { SaveToScheduleButton } from '../components/SaveToScheduleButton';
 
 type PhaseOption =
   | 'Phase 1 (Prelims & Written)'
@@ -305,15 +307,28 @@ export function HomePage() {
                   Festival Bulletins & Updates
                 </h2>
               </div>
-              {editMode && (
-                <button
-                  type="button"
-                  onClick={() => setEditingAnnouncement(null)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 rounded-xl hover:bg-amber-300"
+              <div className="flex flex-wrap items-center gap-2.5">
+                <PushNotificationButton
+                  compact
+                  idleLabel="Get Notice Alerts"
+                  activeLabel="Alerts Enabled"
+                />
+                <Link
+                  to="/my-schedule"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-200 bg-white/5 border border-white/15 rounded-xl hover:bg-white/10"
                 >
-                  <Plus className="w-3.5 h-3.5" /> Post Notice
-                </button>
-              )}
+                  My Schedule <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+                {editMode && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingAnnouncement(null)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 rounded-xl hover:bg-amber-300"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Post Notice
+                  </button>
+                )}
+              </div>
             </div>
 
             {announcements.length === 0 ? (
@@ -503,6 +518,7 @@ export function HomePage() {
                             <Pencil className="w-3.5 h-3.5" /> Edit
                           </button>
                         )}
+                        <SaveToScheduleButton slug={ev.slug} compact />
                         <Link
                           to={`/register/${ev.slug}`}
                           className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-400 rounded-lg hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0"
@@ -584,13 +600,16 @@ export function HomePage() {
                   </p>
                 </div>
 
-                <Link
-                  to={`/register/${ev.slug}`}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-violet-600/80 hover:bg-violet-500 border border-violet-400/30 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                >
-                  {ev.registrationOpen !== false ? 'Register' : 'Rules & Info'}
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
+                <div className="flex items-center gap-2 shrink-0">
+                  <SaveToScheduleButton slug={ev.slug} compact />
+                  <Link
+                    to={`/register/${ev.slug}`}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-violet-600/80 hover:bg-violet-500 border border-violet-400/30 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {ev.registrationOpen !== false ? 'Register' : 'Rules & Info'}
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
               </div>
             ))}
           </div>

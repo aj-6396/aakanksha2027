@@ -57,6 +57,15 @@ import {
   uploadPhotoToGoogleDrive,
 } from './drive.ts';
 import {
+  type PushSubscriptionRow,
+  dispatchAnnouncementPush,
+  dispatchSavedEventPush,
+  getVapidPublicKey,
+  isPushConfigured,
+  normalizeSlugList,
+  sendPushToSubscriptions,
+} from './push.ts';
+import {
   BHU_EMAIL_RE,
   BHU_ENROLLMENT_RE,
   EMAIL_RE,
@@ -790,6 +799,107 @@ export function createApiApp() {
       return res.json({ settings: serializeSiteSettings(DEFAULT_SITE_SETTINGS_ROW) });
     }
     return res.json({ settings: serializeSiteSettings(data as SiteSettingsRow) });
+  });
+
+  app.get('/api/push/config', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      configured: isPushConfigured(),
+      publicKey: getVapidPublicKey(),
+    });
+  });
+
+  app.post('/api/push/subscribe', async (req: Request, res: Response) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+
+    const ip = extractClientIp(req);
+    const allowed = await enforceDbRateLimits(req, res, [
+      { key: `push:ip:${ip}`, max: 40, windowSeconds: 3600 },
+      { key: 'push:global', max: 600, windowSeconds: 900 },
+    ]);
+    if (!allowed) return;
+
+    const body = req.body as Record<string, unknown>;
+    const sub = (body.subscription && typeof body.subscription === 'object'
+      ? body.subscription
+      : {}) as Record<string, unknown>;
+    const keys = (sub.keys && typeof sub.keys === 'object' ? sub.keys : {}) as Record<string, unknown>;
+    const endpoint = typeof sub.endpoint === 'string' ? sub.endpoint.trim().slice(0, 1000) : '';
+    const p256dh = typeof keys.p256dh === 'string' ? keys.p256dh.trim().slice(0, 300) : '';
+    const auth = typeof keys.auth === 'string' ? keys.auth.trim().slice(0, 160) : '';
+
+    let validUrl = false;
+    try {
+      const parsed = new URL(endpoint);
+      validUrl =
+        parsed.protocol === 'https:' ||
+        (!isProductionEnv() &&
+          parsed.protocol === 'http:' &&
+          (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'));
+    } catch {
+      validUrl = false;
+    }
+
+    if (!validUrl || p256dh.length < 16 || auth.length < 8) {
+      return res.status(400).json({ error: 'Invalid browser push subscription details.' });
+    }
+
+    const savedEventSlugs = normalizeSlugList(body.savedEventSlugs);
+    const notifyAnnouncements = body.notifyAnnouncements !== false;
+    const notifySavedEvents = body.notifySavedEvents !== false;
+    const userAgent = cleanText(req.headers['user-agent'], 220);
+
+    const { error } = await supabaseAdmin.from('push_subscriptions').upsert(
+      {
+        endpoint,
+        p256dh,
+        auth,
+        saved_event_slugs: savedEventSlugs,
+        notify_announcements: notifyAnnouncements,
+        notify_saved_events: notifySavedEvents,
+        user_agent: userAgent,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'endpoint' }
+    );
+
+    if (error) {
+      return res.status(500).json({ error: 'Unable to save push subscription.' });
+    }
+
+    return res.json({
+      ok: true,
+      savedCount: savedEventSlugs.length,
+      notifyAnnouncements,
+      notifySavedEvents,
+    });
+  });
+
+  app.post('/api/push/unsubscribe', async (req: Request, res: Response) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+
+    const ip = extractClientIp(req);
+    const allowed = await enforceDbRateLimits(req, res, [
+      { key: `push:ip:${ip}`, max: 40, windowSeconds: 3600 },
+    ]);
+    if (!allowed) return;
+
+    const body = req.body as Record<string, unknown>;
+    const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim().slice(0, 1000) : '';
+    if (!endpoint) {
+      return res.status(400).json({ error: 'Subscription endpoint is required.' });
+    }
+
+    const { error } = await supabaseAdmin
+      .from('push_subscriptions')
+      .delete()
+      .eq('endpoint', endpoint);
+
+    if (error) {
+      return res.status(500).json({ error: 'Unable to remove push subscription.' });
+    }
+
+    return res.json({ ok: true });
   });
 
   app.post('/api/gallery/upload-init', async (req: Request, res: Response) => {
@@ -2077,6 +2187,23 @@ export function createApiApp() {
       },
     });
 
+    const openedNow = !existing.registration_open && registrationOpen;
+    const scheduleChanged =
+      existing.schedule_date !== scheduleDate ||
+      existing.schedule_time !== scheduleTime ||
+      existing.venue !== venue;
+
+    if ((openedNow || scheduleChanged) && isPushConfigured()) {
+      await dispatchSavedEventPush(supabaseAdmin, slug, {
+        title: openedNow ? `Registrations Open: ${title}` : `Event Update: ${title}`,
+        body: openedNow
+          ? `Registration is now open for ${title}! Tap to register.`
+          : `${scheduleDate} · ${venue}`,
+        url: `/register/${slug}`,
+        tag: `event-${slug}`,
+      }).catch(() => undefined);
+    }
+
     return res.json({ event: serializeEvent(updated as EventRow, count ?? 0) });
   });
 
@@ -2169,7 +2296,11 @@ export function createApiApp() {
       details: { title, tag, published },
     });
 
-    return res.status(201).json({ announcement: serializeAnnouncement(createdRow) });
+    const pushResult = createdRow.published
+      ? await dispatchAnnouncementPush(supabaseAdmin, createdRow).catch(() => undefined)
+      : undefined;
+
+    return res.status(201).json({ announcement: serializeAnnouncement(createdRow), pushResult });
   });
 
   app.patch('/api/admin/announcements/:id', requireAdmin, async (req, res) => {
@@ -2221,7 +2352,18 @@ export function createApiApp() {
       details: { title, tag, pinned, published },
     });
 
-    return res.json({ announcement: serializeAnnouncement(updated as AnnouncementRow) });
+    const updatedRow = updated as AnnouncementRow;
+    const newlyPublished = !existing.published && updatedRow.published;
+    const contentChanged =
+      updatedRow.published &&
+      (existing.title !== updatedRow.title ||
+        existing.summary !== updatedRow.summary ||
+        existing.tag !== updatedRow.tag);
+    if (newlyPublished || contentChanged) {
+      await dispatchAnnouncementPush(supabaseAdmin, updatedRow).catch(() => undefined);
+    }
+
+    return res.json({ announcement: serializeAnnouncement(updatedRow) });
   });
 
   app.delete('/api/admin/announcements/:id', requireSuperadmin, async (req, res) => {
@@ -2246,6 +2388,106 @@ export function createApiApp() {
     });
 
     return res.json({ ok: true });
+  });
+
+  app.get('/api/admin/push/stats', requireAdmin, async (_req, res) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+    const actor = getActor(res);
+    if (
+      !requireOrganizerPermission(
+        res,
+        actor,
+        'canManageAnnouncements',
+        'You do not have permission to view notification stats.'
+      )
+    ) {
+      return;
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from('push_subscriptions')
+      .select('notify_announcements, notify_saved_events');
+
+    if (error) {
+      return res.status(500).json({ error: 'Unable to load notification stats.' });
+    }
+
+    const rows = (data || []) as { notify_announcements?: boolean; notify_saved_events?: boolean }[];
+    return res.json({
+      configured: isPushConfigured(),
+      totalSubscribers: rows.length,
+      announcementSubscribers: rows.filter((r) => r.notify_announcements !== false).length,
+      savedEventSubscribers: rows.filter((r) => r.notify_saved_events !== false).length,
+    });
+  });
+
+  app.post('/api/admin/push/send', requireAdmin, async (req, res) => {
+    if (!supabaseAdmin) return missingSecretResponse(res);
+    const actor = getActor(res);
+    if (
+      !requireOrganizerPermission(
+        res,
+        actor,
+        'canManageAnnouncements',
+        'You do not have permission to send push notifications.'
+      )
+    ) {
+      return;
+    }
+    if (!isPushConfigured()) {
+      return res.status(503).json({
+        error: 'Push notifications are not configured on the server yet (set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY).',
+      });
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const title = cleanText(body.title, 120);
+    const message = cleanText(body.body, 300);
+    const audience = body.audience === 'event' ? 'event' : 'all';
+    const eventSlug = cleanText(body.eventSlug, 64).toLowerCase();
+    const url =
+      cleanText(body.url, 200) || (audience === 'event' && eventSlug ? `/register/${eventSlug}` : '/');
+
+    if (title.length < 3 || message.length < 3) {
+      return res.status(400).json({ error: 'Notification title and message must be at least 3 characters.' });
+    }
+    if (audience === 'event' && !eventSlug) {
+      return res.status(400).json({ error: 'Select a target event when sending an event-specific alert.' });
+    }
+
+    let result;
+    if (audience === 'event') {
+      result = await dispatchSavedEventPush(supabaseAdmin, eventSlug, {
+        title,
+        body: message,
+        url,
+        tag: `event-${eventSlug}`,
+      });
+    } else {
+      const { data, error } = await supabaseAdmin
+        .from('push_subscriptions')
+        .select('id, endpoint, p256dh, auth, saved_event_slugs, notify_announcements, notify_saved_events')
+        .eq('notify_announcements', true);
+      if (error) {
+        return res.status(500).json({ error: 'Unable to query push subscribers.' });
+      }
+      result = await sendPushToSubscriptions(
+        supabaseAdmin,
+        (data || []) as PushSubscriptionRow[],
+        { title, body: message, url, tag: `broadcast-${Date.now()}` }
+      );
+    }
+
+    await writeAuditLog(supabaseAdmin, {
+      req,
+      actor,
+      action: 'push.send',
+      targetType: audience === 'event' ? 'event' : 'broadcast',
+      targetId: audience === 'event' ? eventSlug : 'all',
+      details: { title, audience, sent: result.sent, failed: result.failed, removed: result.removed },
+    });
+
+    return res.json({ ok: true, ...result });
   });
 
   // ===================== ADMIN TEAM & SPONSORS CMS =====================
@@ -2725,6 +2967,19 @@ export function createApiApp() {
       return res.status(400).json({ error: 'Invalid cultural wing category.' });
     }
 
+    let preQuery = supabaseAdmin
+      .from('events')
+      .select('slug, title, registration_open');
+    if (category && category !== 'all') {
+      preQuery = preQuery.eq('category', category);
+    }
+    const { data: beforeRows } = await preQuery;
+    const newlyOpeningEvents = body.registrationOpen === true
+      ? ((beforeRows || []) as { slug: string; title: string; registration_open: boolean }[]).filter(
+          (ev) => !ev.registration_open
+        )
+      : [];
+
     let query = supabaseAdmin
       .from('events')
       .update({
@@ -2752,6 +3007,17 @@ export function createApiApp() {
       targetId: category || 'all',
       details: { registrationOpen: body.registrationOpen, updatedCount },
     });
+
+    if (newlyOpeningEvents.length > 0 && isPushConfigured()) {
+      for (const ev of newlyOpeningEvents.slice(0, 25)) {
+        await dispatchSavedEventPush(supabaseAdmin, ev.slug, {
+          title: `Registrations Open: ${ev.title}`,
+          body: `Registration is now open for ${ev.title}! Tap to register.`,
+          url: `/register/${ev.slug}`,
+          tag: `event-${ev.slug}`,
+        }).catch(() => undefined);
+      }
+    }
 
     return res.json({
       ok: true,

@@ -36,6 +36,7 @@ export default defineConfig(({mode}) => {
           'icons/icon-192.png',
           'icons/icon-512.png',
           'icons/apple-touch-icon.png',
+          'sw-push.js',
         ],
         manifest: {
           name: 'AAKANKSHA 2027 — Institute of Science, BHU',
@@ -98,6 +99,7 @@ export default defineConfig(({mode}) => {
           ],
         },
         workbox: {
+          importScripts: ['/sw-push.js'],
           cleanupOutdatedCaches: true,
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],

@@ -19,6 +19,8 @@ import { SafeImage } from '../components/SafeImage';
 import { useOrganizerAuth } from '../context/OrganizerAuthContext';
 import { EventEditModal, SiteSettingsEditModal } from '../components/InlineEditModals';
 import { notifyLiveDataChanged } from '../lib/supabasePublic';
+import { SaveToScheduleButton } from '../components/SaveToScheduleButton';
+import { useMySchedule } from '../lib/mySchedule';
 
 export function EventsPage() {
   const { categorySlug } = useParams<{ categorySlug?: string }>();
@@ -38,6 +40,7 @@ export function EventsPage() {
   const [editingSettings, setEditingSettings] = useState(false);
   const [togglingSlug, setTogglingSlug] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const { savedSlugs } = useMySchedule();
 
   const handleToggleEventGate = async (ev: FestivalEvent) => {
     if (!token) return;
@@ -118,17 +121,26 @@ export function EventsPage() {
           </p>
         </div>
 
-        {settings.brochureUrl && (
-          <a
-            href={settings.brochureUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-white/10 border border-white/15 rounded-xl hover:bg-white/15 transition-colors whitespace-nowrap shrink-0 self-start md:self-auto"
+        <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
+          <Link
+            to="/my-schedule"
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-amber-200 bg-amber-400/10 border border-amber-400/35 rounded-xl hover:bg-amber-400/20 transition-colors whitespace-nowrap"
           >
-            <FileText className="w-4 h-4 text-amber-400" />
-            Download Official Brochure (PDF)
-          </a>
-        )}
+            My Schedule ({savedSlugs.length})
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+          {settings.brochureUrl && (
+            <a
+              href={settings.brochureUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-white/10 border border-white/15 rounded-xl hover:bg-white/15 transition-colors whitespace-nowrap"
+            >
+              <FileText className="w-4 h-4 text-amber-400" />
+              Download Official Brochure (PDF)
+            </a>
+          )}
+        </div>
       </div>
 
       {settings.showRegistrationBanner && settings.registrationBanner && (
@@ -360,6 +372,7 @@ export function EventsPage() {
                           </button>
                         </>
                       )}
+                      <SaveToScheduleButton slug={ev.slug} compact />
                       <Link
                         to={`/register/${ev.slug}`}
                         className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${

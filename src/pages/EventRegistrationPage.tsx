@@ -30,6 +30,7 @@ import {
   type PreparedPhotoPreview,
 } from '../lib/imageUpload';
 import { getPublicSupabaseClient } from '../lib/supabasePublic';
+import { SaveToScheduleButton } from '../components/SaveToScheduleButton';
 
 export function EventRegistrationPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -389,6 +390,9 @@ export function EventRegistrationPage() {
                   {event.title}
                 </h1>
                 <p className="text-sm text-slate-300 leading-relaxed">{event.shortDescription}</p>
+                <div className="pt-1">
+                  <SaveToScheduleButton slug={event.slug} />
+                </div>
 
                 <div className="pt-4 border-t border-white/10 space-y-2.5 text-xs text-slate-300">
                   <div className="flex items-center gap-2">

@@ -12,6 +12,7 @@ import { EventRegistrationPage } from './pages/EventRegistrationPage';
 import { TeamPage } from './pages/TeamPage';
 import { GalleryPage } from './pages/GalleryPage';
 import { ContactPage } from './pages/ContactPage';
+import { MySchedulePage } from './pages/MySchedulePage';
 import { AdminPage } from './pages/AdminPage';
 import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
 import { TermsPage } from './pages/TermsPage';
@@ -47,6 +48,7 @@ export default function App() {
               <Route path="/register/:slug" element={<EventRegistrationPage />} />
               <Route path="/team" element={<TeamPage />} />
               <Route path="/gallery" element={<GalleryPage />} />
+              <Route path="/my-schedule" element={<MySchedulePage />} />
               <Route path="/contact" element={<ContactPage />} />
               <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
               <Route path="/terms" element={<TermsPage />} />

@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   Bell,
+  BellRing,
   CheckCircle2,
   Edit3,
   Eye,
@@ -11,10 +12,12 @@ import {
   Mail,
   Pin,
   Plus,
+  Send,
   Trash2,
 } from 'lucide-react';
 import {
   AnnouncementTag,
+  FESTIVAL_EVENTS,
   FestivalAnnouncement,
   SponsorRecord,
   TeamMemberRecord,
@@ -60,6 +63,76 @@ export function AdminAnnouncementsTab({
   const [link, setLink] = useState('/events');
   const [pinned, setPinned] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [pushStats, setPushStats] = useState<{
+    configured: boolean;
+    totalSubscribers: number;
+    announcementSubscribers: number;
+    savedEventSubscribers: number;
+  } | null>(null);
+  const [pushAudience, setPushAudience] = useState<'all' | 'event'>('all');
+  const [pushEventSlug, setPushEventSlug] = useState(FESTIVAL_EVENTS[0]?.slug || '');
+  const [pushTitle, setPushTitle] = useState('');
+  const [pushBody, setPushBody] = useState('');
+  const [pushSending, setPushSending] = useState(false);
+  const [pushResultMsg, setPushResultMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/admin/push/stats', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data) setPushStats(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [token]);
+
+  const handleSendManualPush = async (e: FormEvent) => {
+    e.preventDefault();
+    setPushSending(true);
+    setPushResultMsg(null);
+    onError(null);
+    try {
+      const res = await fetch('/api/admin/push/send', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          audience: pushAudience,
+          eventSlug: pushAudience === 'event' ? pushEventSlug : undefined,
+          title: pushTitle,
+          body: pushBody,
+        }),
+      });
+      if (res.status === 401) return onAuthExpired();
+      const data = (await res.json()) as {
+        ok?: boolean;
+        sent?: number;
+        failed?: number;
+        removed?: number;
+        error?: string;
+      };
+      if (!res.ok) {
+        onError(data.error || 'Could not send push notification.');
+        return;
+      }
+      setPushTitle('');
+      setPushBody('');
+      setPushResultMsg(
+        `Sent to ${data.sent ?? 0} device(s)${
+          data.removed ? ` (${data.removed} expired subscription(s) cleaned)` : ''
+        }.`
+      );
+    } finally {
+      setPushSending(false);
+    }
+  };
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
@@ -176,6 +249,94 @@ export function AdminAnnouncementsTab({
             {saving ? 'Publishing...' : 'Publish Notice'}
           </button>
         </div>
+        <p className="text-[11px] text-slate-400">
+          Publishing a notice automatically sends a push notification to all subscribed devices.
+        </p>
+      </form>
+
+      <form
+        onSubmit={handleSendManualPush}
+        className="stage-glass rounded-2xl border border-violet-400/25 bg-violet-500/[0.04] p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-violet-300 text-xs font-semibold uppercase tracking-wider">
+            <BellRing className="w-4 h-4" /> Direct Push Notification Broadcast
+          </div>
+          {pushStats && (
+            <span className="text-[11px] font-mono text-slate-300">
+              {pushStats.configured
+                ? `${pushStats.totalSubscribers} active device(s) · ${pushStats.announcementSubscribers} notice · ${pushStats.savedEventSubscribers} saved-event`
+                : 'VAPID keys not configured on server'}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <select
+            value={pushAudience}
+            onChange={(e) => setPushAudience(e.target.value === 'event' ? 'event' : 'all')}
+            className="px-3.5 py-2.5 text-sm bg-[#0D0E1B] border border-white/15 rounded-xl text-white"
+          >
+            <option value="all">All Notice Subscribers</option>
+            <option value="event">Users Who Saved a Specific Event</option>
+          </select>
+          {pushAudience === 'event' ? (
+            <select
+              value={pushEventSlug}
+              onChange={(e) => setPushEventSlug(e.target.value)}
+              className="sm:col-span-2 px-3.5 py-2.5 text-sm bg-[#0D0E1B] border border-white/15 rounded-xl text-white"
+            >
+              {FESTIVAL_EVENTS.map((ev) => (
+                <option key={ev.slug} value={ev.slug}>
+                  {ev.category} — {ev.title}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              type="text"
+              required
+              value={pushTitle}
+              onChange={(e) => setPushTitle(e.target.value)}
+              placeholder="Notification Title *"
+              className={`sm:col-span-2 ${inputClass}`}
+            />
+          )}
+        </div>
+
+        {pushAudience === 'event' && (
+          <input
+            type="text"
+            required
+            value={pushTitle}
+            onChange={(e) => setPushTitle(e.target.value)}
+            placeholder="Notification Title (e.g. Solo Dance Reporting in 30 mins) *"
+            className={inputClass}
+          />
+        )}
+
+        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+          <input
+            type="text"
+            required
+            value={pushBody}
+            onChange={(e) => setPushBody(e.target.value)}
+            placeholder="Alert message (e.g. Report to New Lecture Theatre Complex with Student ID) *"
+            className={`flex-1 ${inputClass}`}
+          />
+          <button
+            type="submit"
+            disabled={pushSending || (pushStats !== null && !pushStats.configured)}
+            className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 text-xs font-semibold text-white bg-violet-600 rounded-xl hover:bg-violet-500 disabled:opacity-50 whitespace-nowrap"
+          >
+            <Send className="w-3.5 h-3.5" />
+            {pushSending ? 'Sending...' : 'Send Push Alert'}
+          </button>
+        </div>
+
+        {pushResultMsg && (
+          <p className="text-xs font-medium text-emerald-300">{pushResultMsg}</p>
+        )}
       </form>
 
       <div className="space-y-3">

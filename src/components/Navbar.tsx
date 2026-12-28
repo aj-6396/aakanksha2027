@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Menu, Sparkles, X } from 'lucide-react';
 import { SafeImage } from './SafeImage';
+import { useMySchedule } from '../lib/mySchedule';
 
 export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
+  const { savedSlugs } = useMySchedule();
 
   const isActive = (path: string) => {
     if (path === '/') return location.pathname === '/';
@@ -58,6 +60,17 @@ export function Navbar() {
           <Link to="/gallery" className={navLinkClass(isActive('/gallery'))}>
             Gallery
           </Link>
+          <Link
+            to="/my-schedule"
+            className={`${navLinkClass(isActive('/my-schedule'))} inline-flex items-center gap-1.5`}
+          >
+            My Schedule
+            {savedSlugs.length > 0 && (
+              <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded-full bg-amber-400 text-slate-950 leading-none">
+                {savedSlugs.length}
+              </span>
+            )}
+          </Link>
           <Link to="/contact" className={navLinkClass(isActive('/contact'))}>
             Contact
           </Link>
@@ -89,6 +102,11 @@ export function Navbar() {
             { to: '/events', label: 'Events & Registration' },
             { to: '/team', label: 'Organizing Committee' },
             { to: '/gallery', label: 'Photo Gallery' },
+            {
+              to: '/my-schedule',
+              label:
+                savedSlugs.length > 0 ? `My Schedule (${savedSlugs.length})` : 'My Schedule & Alerts',
+            },
             { to: '/contact', label: 'Contact & Venue' },
           ].map((item) => (
             <Link

@@ -107,6 +107,11 @@ export function Footer() {
                 </Link>
               </li>
               <li>
+                <Link to="/my-schedule" className="hover:text-white transition-colors">
+                  My Schedule &amp; Alerts
+                </Link>
+              </li>
+              <li>
                 <Link to="/contact" className="hover:text-white transition-colors">
                   Contact & Venue
                 </Link>

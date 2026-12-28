@@ -26,7 +26,7 @@
       ]
     },
     {
-      "source": "/(sw\\.js|registerSW\\.js|manifest\\.webmanifest)",
+      "source": "/(sw\\.js|sw-push\\.js|registerSW\\.js|manifest\\.webmanifest)",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache, must-revalidate" }
       ]
@@ -47,7 +47,7 @@
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index" },
     {
-      "source": "/((?!api/|assets/|img/|icons/|favicon\\.ico|sw\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-[^/]+\\.js).*)",
+      "source": "/((?!api/|assets/|img/|icons/|favicon\\.ico|sw\\.js|sw-push\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-[^/]+\\.js).*)",
       "destination": "/index.html"
     }
   ]
