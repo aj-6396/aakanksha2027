@@ -6,7 +6,6 @@ import { Footer } from './components/Footer';
 import { ConsentPrompt } from './components/ConsentPrompt';
 import { OrganizerAuthProvider } from './context/OrganizerAuthContext';
 import { SuperadminEditBar } from './components/SuperadminEditBar';
-import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
 import { HomePage } from './pages/HomePage';
 import { EventsPage } from './pages/EventsPage';
 import { EventRegistrationPage } from './pages/EventRegistrationPage';
@@ -58,7 +57,6 @@ export default function App() {
             </Routes>
           </main>
           <Footer />
-          <PwaUpdatePrompt />
           <ConsentPrompt />
           <SuperadminEditBar />
           <Analytics />
