@@ -404,10 +404,6 @@ export function TeamPage() {
         )}
       </section>
 
-      {/* Coordinators */}
-      {(students.length > 0 || editMode) &&
-        renderMemberGridSection('Coordinators', 'students', students)}
-
       {/* Web Team */}
       {(webTeam.length > 0 || editMode) && (
         <section className="space-y-6">
@@ -465,6 +461,11 @@ export function TeamPage() {
           </div>
         </section>
       )}
+
+      {/* Coordinators */}
+      {(students.length > 0 || editMode) &&
+        renderMemberGridSection('Coordinators', 'students', students)}
+
 
       {/* Core Team */}
       {(coreTeam.length > 0 || editMode) &&
