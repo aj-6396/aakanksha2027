@@ -2,7 +2,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 const SAVED_SLUGS_KEY = 'aakanksha_my_schedule_slugs';
 const PUSH_PREFS_KEY = 'aakanksha_push_prefs';
+const PUSH_PROMPT_STATE_KEY = 'aakanksha_push_prompt_state';
 export const SCHEDULE_CHANGED_EVENT = 'aakanksha:schedule-changed';
+export const OPEN_PUSH_PROMPT_EVENT = 'aakanksha:open-push-prompt';
+export const PUSH_PROMPT_COOLDOWN_MS = 2.5 * 24 * 60 * 60 * 1000;
+
+export interface PushPromptContext {
+  source: 'visit' | 'registration';
+  eventTitle?: string;
+  eventSlug?: string;
+}
 
 export interface PushPreferences {
   notifyAnnouncements: boolean;
@@ -117,6 +126,74 @@ export async function syncSubscriptionWithServer(
   } catch {
     return false;
   }
+}
+
+export async function ensureSavedEvent(slug: string): Promise<string[]> {
+  const clean = slug.trim().toLowerCase();
+  if (!clean) return getSavedEventSlugs();
+  const current = getSavedEventSlugs();
+  if (current.includes(clean)) return current;
+  const savedSlugs = saveSlugsLocally([...current, clean]);
+  void syncSubscriptionWithServer(savedSlugs, getPushPreferences());
+  return savedSlugs;
+}
+
+export function getPushPromptDismissedAt(): number | null {
+  try {
+    const raw = window.localStorage.getItem(PUSH_PROMPT_STATE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { dismissedAt?: unknown };
+    const ts = Number(parsed.dismissedAt);
+    return Number.isFinite(ts) && ts > 0 ? ts : null;
+  } catch {
+    return null;
+  }
+}
+
+export function recordPushPromptDismissed(now = Date.now()): void {
+  try {
+    window.localStorage.setItem(PUSH_PROMPT_STATE_KEY, JSON.stringify({ dismissedAt: now }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function shouldAutoPromptForPush(params: {
+  now?: number;
+  dismissedAt: number | null;
+  hasConsent: boolean;
+  isSubscribed: boolean;
+  permission: NotificationPermission | 'unsupported';
+}): boolean {
+  if (!params.hasConsent || params.isSubscribed || params.permission === 'denied') {
+    return false;
+  }
+  if (params.dismissedAt === null) {
+    return true;
+  }
+  const now = params.now ?? Date.now();
+  return now - params.dismissedAt >= PUSH_PROMPT_COOLDOWN_MS;
+}
+
+export async function isDevicePushSubscribed(): Promise<boolean> {
+  if (!isWebPushSupported()) return false;
+  if (Notification.permission !== 'granted') return false;
+  const sub = await getActivePushSubscription();
+  return Boolean(sub);
+}
+
+export async function triggerRegistrationPushPrompt(
+  eventTitle?: string,
+  eventSlug?: string
+): Promise<void> {
+  if (typeof window === 'undefined') return;
+  if (typeof Notification !== 'undefined' && Notification.permission === 'denied') return;
+  if (await isDevicePushSubscribed()) return;
+  window.dispatchEvent(
+    new CustomEvent<PushPromptContext>(OPEN_PUSH_PROMPT_EVENT, {
+      detail: { source: 'registration', eventTitle, eventSlug },
+    })
+  );
 }
 
 export async function toggleSavedEvent(slug: string): Promise<{ saved: boolean; slugs: string[] }> {

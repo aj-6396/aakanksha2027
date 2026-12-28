@@ -31,6 +31,7 @@ import {
 } from '../lib/imageUpload';
 import { getPublicSupabaseClient } from '../lib/supabasePublic';
 import { SaveToScheduleButton } from '../components/SaveToScheduleButton';
+import { triggerRegistrationPushPrompt } from '../lib/mySchedule';
 
 export function EventRegistrationPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -313,6 +314,7 @@ export function EventRegistrationPage() {
         return;
       }
       setReceipt(data.registration);
+      void triggerRegistrationPushPrompt(event.title, event.slug);
     } catch {
       setTurnstileToken('');
       setTurnstileResetSignal((k) => k + 1);

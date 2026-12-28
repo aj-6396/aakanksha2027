@@ -4,6 +4,7 @@ import { Analytics } from '@vercel/analytics/react';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { ConsentPrompt } from './components/ConsentPrompt';
+import { PushPermissionPrompt } from './components/PushPermissionPrompt';
 import { OrganizerAuthProvider } from './context/OrganizerAuthContext';
 import { SuperadminEditBar } from './components/SuperadminEditBar';
 import { HomePage } from './pages/HomePage';
@@ -60,6 +61,7 @@ export default function App() {
           </main>
           <Footer />
           <ConsentPrompt />
+          <PushPermissionPrompt />
           <SuperadminEditBar />
           <Analytics />
         </div>
