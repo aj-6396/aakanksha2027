@@ -373,10 +373,10 @@ export interface SiteSettingsRow {
 
 export const DEFAULT_SITE_SETTINGS_ROW: SiteSettingsRow = {
   id: 1,
-  dates_badge: 'Dates To Be Announced',
+  dates_badge: '28 Jan – 21 Feb 2027 (Tentative)',
   hero_tagline: 'Reverberating talents since 1995 — Spread the Colors of Diversity!',
   schedule_subtitle:
-    'Audition rounds at New Lecture Theatre Complex · Carnival & Finals at Swatantrata Bhawan · Dates To Be Announced.',
+    'Tentative Schedule: 28 Jan – 18 Feb Competitions · 21 Feb Grand Finale at Swatantrata Bhawan.',
   registration_banner:
     'Event registration forms are currently closed and will open individually soon. Please review the official rules meanwhile.',
   show_registration_banner: true,

@@ -22,6 +22,7 @@ import {
   FestivalAnnouncement,
   SPONSORS,
   SponsorRecord,
+  TENTATIVE_SCHEDULE_TIMELINE,
 } from '../data/events';
 import { useEvents } from '../hooks/useEvents';
 import { useSiteSettings } from '../hooks/useSiteSettings';
@@ -572,6 +573,58 @@ export function HomePage() {
                 >
                   {tab}
                 </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Date-Wise Tentative Schedule Strip (Official Poster) */}
+          <div className="mb-8 space-y-3">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold uppercase tracking-wider text-amber-300">
+                Date-Wise Schedule (Tentative)
+              </span>
+              <span className="text-slate-400">28 Jan – 21 Feb 2027</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {TENTATIVE_SCHEDULE_TIMELINE.map((slot) => (
+                <Link
+                  key={`${slot.day}-${slot.month}`}
+                  to={slot.link}
+                  className={`flex items-stretch rounded-2xl overflow-hidden border transition-all group ${
+                    slot.isFinale
+                      ? 'sm:col-span-2 lg:col-span-3 border-amber-400/50 bg-gradient-to-r from-violet-900/50 via-[#141229] to-amber-500/20 hover:border-amber-300'
+                      : 'border-white/10 bg-[#0D0E1B] hover:border-violet-400/45'
+                  }`}
+                >
+                  <div
+                    className={`w-20 shrink-0 flex flex-col items-center justify-center py-3 px-2 ${
+                      slot.isFinale
+                        ? 'bg-gradient-to-b from-amber-400 to-yellow-300 text-slate-950'
+                        : 'bg-gradient-to-b from-violet-700/80 to-fuchsia-800/70 text-white'
+                    }`}
+                  >
+                    <span className="font-display text-2xl font-extrabold leading-none">
+                      {slot.day}
+                    </span>
+                    <span className="text-[11px] font-bold tracking-widest mt-0.5">{slot.month}</span>
+                  </div>
+                  <div className="p-3.5 flex-1 flex items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                      {slot.isFinale ? (
+                        <p className="font-display text-lg font-extrabold tracking-wide text-amber-300">
+                          GRAND FINALE — {slot.dateLabel} (Tentative)
+                        </p>
+                      ) : (
+                        <ul className="space-y-0.5 text-xs sm:text-sm font-semibold text-white">
+                          {slot.events.map((evName) => (
+                            <li key={evName}>{evName}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-amber-300 shrink-0 transition-colors" />
+                  </div>
+                </Link>
               ))}
             </div>
           </div>
