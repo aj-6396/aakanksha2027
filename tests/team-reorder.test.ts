@@ -44,6 +44,7 @@ describe('teamReorder client helpers', () => {
       'Shivam Kumar Singh',
       'Vivek Kumar',
     ]);
-    expect(TEAM_MEMBERS.core).toHaveLength(11);
+    expect(TEAM_MEMBERS.core).toHaveLength(10);
+    expect(TEAM_MEMBERS.core.some((m) => m.name === 'Vaishnavi Seth')).toBe(false);
   });
 });

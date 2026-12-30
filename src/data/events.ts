@@ -1807,12 +1807,6 @@ export const TEAM_MEMBERS: {
       image: '/img/team/2027/khushi-kumari.jpg',
     },
     {
-      name: 'Vaishnavi Seth',
-      role: 'Core Team',
-      dept: 'M.Sc. · DST-CIMS, BHU',
-      image: '/img/team/2027/vaishnavi-seth.jpg',
-    },
-    {
       name: 'Shriya Dwivedi',
       role: 'Core Team',
       dept: 'M.Sc. · Dept. of Mathematics, BHU',
