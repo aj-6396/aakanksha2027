@@ -1,9 +1,10 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type {
-  FestivalAnnouncement,
-  FestivalEvent,
-  SponsorRecord,
-  TeamMemberRecord,
+import {
+  sortEventsByDate,
+  type FestivalAnnouncement,
+  type FestivalEvent,
+  type SponsorRecord,
+  type TeamMemberRecord,
 } from '../data/events';
 import type { SiteSettings } from '../hooks/useSiteSettings';
 
@@ -161,7 +162,7 @@ export async function fetchLiveEvents(): Promise<(FestivalEvent & { registeredCo
     '/api/events'
   );
   if (api && Array.isArray(api.events)) {
-    return api.events;
+    return sortEventsByDate(api.events);
   }
 
   const client = await getPublicSupabaseClient();
@@ -177,36 +178,38 @@ export async function fetchLiveEvents(): Promise<(FestivalEvent & { registeredCo
 
   if (error || !data) return null;
 
-  return data.map((row: Record<string, unknown>) => ({
-    slug: String(row.slug || ''),
-    code: String(row.code || ''),
-    serialNo: Number(row.serial_no || 0),
-    title: String(row.title || ''),
-    category: row.category as FestivalEvent['category'],
-    categorySlug: String(row.category_slug || ''),
-    participationType: row.participation_type === 'Group' ? 'Group' : 'Solo',
-    minTeamSize: Number(row.min_team_size || 1),
-    maxTeamSize: Number(row.max_team_size || 1),
-    maxAccompanists: Number(row.max_accompanists || 0),
-    allottedMinutes: row.allotted_minutes === null ? null : Number(row.allotted_minutes),
-    scheduleDate: String(row.schedule_date || 'To Be Announced'),
-    scheduleTime: String(row.schedule_time || ''),
-    phase: String(row.phase || '') as FestivalEvent['phase'],
-    venue: String(row.venue || ''),
-    image: String(row.image || ''),
-    shortDescription: String(row.short_description || ''),
-    extraFieldLabel: String(row.extra_field_label || ''),
-    extraFieldOptions: Array.isArray(row.extra_field_options)
-      ? row.extra_field_options.map(String)
-      : [],
-    accompanimentLabel: row.accompaniment_label ? String(row.accompaniment_label) : undefined,
-    accompanimentOptions: Array.isArray(row.accompaniment_options)
-      ? row.accompaniment_options.map(String)
-      : undefined,
-    rules: Array.isArray(row.rules) ? row.rules.map(String) : [],
-    registrationOpen: Boolean(row.registration_open),
-    registeredCount: 0,
-  }));
+  return sortEventsByDate(
+    data.map((row: Record<string, unknown>) => ({
+      slug: String(row.slug || ''),
+      code: String(row.code || ''),
+      serialNo: Number(row.serial_no || 0),
+      title: String(row.title || ''),
+      category: row.category as FestivalEvent['category'],
+      categorySlug: String(row.category_slug || ''),
+      participationType: row.participation_type === 'Group' ? ('Group' as const) : ('Solo' as const),
+      minTeamSize: Number(row.min_team_size || 1),
+      maxTeamSize: Number(row.max_team_size || 1),
+      maxAccompanists: Number(row.max_accompanists || 0),
+      allottedMinutes: row.allotted_minutes === null ? null : Number(row.allotted_minutes),
+      scheduleDate: String(row.schedule_date || 'To Be Announced'),
+      scheduleTime: String(row.schedule_time || ''),
+      phase: String(row.phase || '') as FestivalEvent['phase'],
+      venue: String(row.venue || ''),
+      image: String(row.image || ''),
+      shortDescription: String(row.short_description || ''),
+      extraFieldLabel: String(row.extra_field_label || ''),
+      extraFieldOptions: Array.isArray(row.extra_field_options)
+        ? row.extra_field_options.map(String)
+        : [],
+      accompanimentLabel: row.accompaniment_label ? String(row.accompaniment_label) : undefined,
+      accompanimentOptions: Array.isArray(row.accompaniment_options)
+        ? row.accompaniment_options.map(String)
+        : undefined,
+      rules: Array.isArray(row.rules) ? row.rules.map(String) : [],
+      registrationOpen: Boolean(row.registration_open),
+      registeredCount: 0,
+    }))
+  );
 }
 
 export async function fetchLiveAnnouncements(): Promise<FestivalAnnouncement[] | null> {

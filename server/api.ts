@@ -65,6 +65,7 @@ import {
   normalizeSlugList,
   sendPushToSubscriptions,
 } from './push.ts';
+import { sortEventsByDate } from '../src/data/events.ts';
 import {
   BHU_EMAIL_RE,
   BHU_ENROLLMENT_RE,
@@ -215,7 +216,9 @@ export function createApiApp() {
     if (error) {
       return res.status(500).json({ error: 'Unable to load events from Supabase.' });
     }
-    const events = ((data || []) as EventRow[]).map((row) => serializeEvent(row, 0));
+    const events = sortEventsByDate(
+      ((data || []) as EventRow[]).map((row) => serializeEvent(row, 0))
+    );
     return res.json({ events });
   });
 
@@ -1495,15 +1498,17 @@ export function createApiApp() {
         bySlug.set(row.eventSlug, list);
       }
 
-      const events = ((eventsRes.data || []) as EventRow[])
-        .filter((evRow) => isOrganizerCategoryAllowed(actor, evRow.category))
-        .map((evRow) => {
-          const users = bySlug.get(evRow.slug) || [];
-          return {
-            ...serializeEvent(evRow, users.length),
-            users,
-          };
-        });
+      const events = sortEventsByDate(
+        ((eventsRes.data || []) as EventRow[])
+          .filter((evRow) => isOrganizerCategoryAllowed(actor, evRow.category))
+          .map((evRow) => {
+            const users = bySlug.get(evRow.slug) || [];
+            return {
+              ...serializeEvent(evRow, users.length),
+              users,
+            };
+          })
+      );
 
       res.setHeader('Cache-Control', 'no-store');
       return res.json({

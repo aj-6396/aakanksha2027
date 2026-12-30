@@ -1990,3 +1990,61 @@ export const DEFAULT_ANNOUNCEMENTS: Omit<FestivalAnnouncement, 'id' | 'createdAt
     published: true,
   },
 ];
+
+const SCHEDULE_MONTH_INDEX: Record<string, number> = {
+  jan: 0,
+  january: 0,
+  feb: 1,
+  february: 1,
+  mar: 2,
+  march: 2,
+  apr: 3,
+  april: 3,
+  may: 4,
+  jun: 5,
+  june: 5,
+  jul: 6,
+  july: 6,
+  aug: 7,
+  august: 7,
+  sep: 8,
+  sept: 8,
+  september: 8,
+  oct: 9,
+  october: 9,
+  nov: 10,
+  november: 10,
+  dec: 11,
+  december: 11,
+};
+
+/** Parses the earliest concrete date (e.g. "28 Jan 2027") into a UTC timestamp for chronological sorting. */
+export function getScheduleDateTimestamp(scheduleDate?: string): number {
+  const text = String(scheduleDate || '').trim();
+  if (!text) return Number.MAX_SAFE_INTEGER;
+  const match = text.match(
+    /\b(\d{1,2})\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i
+  );
+  if (!match) return Number.MAX_SAFE_INTEGER;
+  const day = Number(match[1]);
+  const month = SCHEDULE_MONTH_INDEX[match[2].toLowerCase()];
+  if (!Number.isInteger(day) || month === undefined) return Number.MAX_SAFE_INTEGER;
+  const yearMatch = text.match(/\b(20\d{2})\b/);
+  const year = yearMatch ? Number(yearMatch[1]) : 2027;
+  return Date.UTC(year, month, day);
+}
+
+/** Sorts events chronologically by schedule date, breaking same-day ties by serialNo then title. */
+export function sortEventsByDate<
+  T extends { scheduleDate?: string; serialNo?: number; title?: string },
+>(events: T[]): T[] {
+  return [...events].sort((a, b) => {
+    const ta = getScheduleDateTimestamp(a.scheduleDate);
+    const tb = getScheduleDateTimestamp(b.scheduleDate);
+    if (ta !== tb) return ta - tb;
+    const sa = typeof a.serialNo === 'number' ? a.serialNo : Number.MAX_SAFE_INTEGER;
+    const sb = typeof b.serialNo === 'number' ? b.serialNo : Number.MAX_SAFE_INTEGER;
+    if (sa !== sb) return sa - sb;
+    return String(a.title || '').localeCompare(String(b.title || ''));
+  });
+}

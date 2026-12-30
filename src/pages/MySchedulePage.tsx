@@ -12,7 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEvents } from '../hooks/useEvents';
-import { FestivalAnnouncement } from '../data/events';
+import { FestivalAnnouncement, sortEventsByDate } from '../data/events';
 import { fetchLiveAnnouncements, subscribeLiveTables } from '../lib/supabasePublic';
 import { useMySchedule } from '../lib/mySchedule';
 import { PushNotificationButton } from '../components/PushNotificationButton';
@@ -35,9 +35,11 @@ export function MySchedulePage() {
 
   const savedEvents = useMemo(() => {
     const map = new Map(events.map((ev) => [ev.slug.toLowerCase(), ev]));
-    return savedSlugs
-      .map((slug) => map.get(slug))
-      .filter((ev): ev is NonNullable<typeof ev> => Boolean(ev));
+    return sortEventsByDate(
+      savedSlugs
+        .map((slug) => map.get(slug))
+        .filter((ev): ev is NonNullable<typeof ev> => Boolean(ev))
+    );
   }, [events, savedSlugs]);
 
   return (

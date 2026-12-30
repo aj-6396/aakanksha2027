@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { FESTIVAL_EVENTS, TENTATIVE_SCHEDULE_TIMELINE } from '../src/data/events';
+import {
+  FESTIVAL_EVENTS,
+  TENTATIVE_SCHEDULE_TIMELINE,
+  getScheduleDateTimestamp,
+  sortEventsByDate,
+} from '../src/data/events';
 
 describe('AAKANKSHA 2027 tentative schedule', () => {
   it('assigns every one of the 49 events a tentative date matching the schedule poster', () => {
@@ -65,5 +70,23 @@ describe('AAKANKSHA 2027 tentative schedule', () => {
       '21 FEB',
     ]);
     expect(TENTATIVE_SCHEDULE_TIMELINE[10].isFinale).toBe(true);
+  });
+
+  it('sorts events chronologically from 28 Jan to 21 Feb and places undated events at the end', () => {
+    const sorted = sortEventsByDate(FESTIVAL_EVENTS);
+    expect(sorted[0].scheduleDate).toContain('28 Jan');
+    expect(sorted[sorted.length - 1].slug).toBe('face-of-the-fest');
+
+    const timestamps = sorted.map((ev) => getScheduleDateTimestamp(ev.scheduleDate));
+    for (let i = 1; i < timestamps.length; i++) {
+      expect(timestamps[i]).toBeGreaterThanOrEqual(timestamps[i - 1]);
+    }
+
+    const custom = sortEventsByDate([
+      { slug: 'tba', scheduleDate: 'To Be Announced', serialNo: 1, title: 'TBA' },
+      { slug: 'feb-18', scheduleDate: '18 Feb 2027 (Tentative)', serialNo: 2, title: 'Theatre' },
+      { slug: 'jan-28', scheduleDate: '28 Jan 2027 (Tentative)', serialNo: 3, title: 'Quiz' },
+    ]);
+    expect(custom.map((e) => e.slug)).toEqual(['jan-28', 'feb-18', 'tba']);
   });
 });

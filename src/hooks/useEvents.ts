@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { FESTIVAL_EVENTS, FestivalEvent } from '../data/events';
+import { FESTIVAL_EVENTS, FestivalEvent, sortEventsByDate } from '../data/events';
 import { fetchLiveEvents, subscribeLiveTables } from '../lib/supabasePublic';
 
 export interface EventWithCount extends FestivalEvent {
@@ -9,11 +9,13 @@ export interface EventWithCount extends FestivalEvent {
 
 export function useEvents() {
   const [events, setEvents] = useState<EventWithCount[]>(() =>
-    FESTIVAL_EVENTS.map((ev) => ({
-      ...ev,
-      registeredCount: 0,
-      registrationOpen: ev.registrationOpen ?? false,
-    }))
+    sortEventsByDate(
+      FESTIVAL_EVENTS.map((ev) => ({
+        ...ev,
+        registeredCount: 0,
+        registrationOpen: ev.registrationOpen ?? false,
+      }))
+    )
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -22,7 +24,7 @@ export function useEvents() {
     try {
       const liveEvents = await fetchLiveEvents();
       if (liveEvents && liveEvents.length > 0) {
-        setEvents(liveEvents);
+        setEvents(sortEventsByDate(liveEvents));
       }
       setError(null);
     } catch (err) {
