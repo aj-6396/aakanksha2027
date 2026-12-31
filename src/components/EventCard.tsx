@@ -83,14 +83,14 @@ export function EventCard({
         aria-current={isActive ? 'true' : undefined}
         whileHover={isActive && !reducedMotion ? { y: -8 } : undefined}
         transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-        className="group block w-full text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F2421] focus-visible:ring-offset-4 focus-visible:ring-offset-[#CDD1CE] rounded-[20px] cursor-pointer"
+        className="group block w-full text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-4 focus-visible:ring-offset-[#0B0C18] rounded-[20px] cursor-pointer"
       >
-        {/* Pure 5:7 Portrait Poster — no border, no overlays */}
+        {/* Pure 5:7 Portrait Poster — no overlays */}
         <div
-          className={`relative aspect-[5/7] w-full rounded-[20px] overflow-hidden bg-[#B8BDB9] ${
+          className={`relative aspect-[5/7] w-full rounded-[20px] overflow-hidden bg-[#121324] ${
             isActive
-              ? 'shadow-[0_24px_54px_-12px_rgba(24,28,26,0.34)] group-hover:shadow-[0_34px_66px_-12px_rgba(24,28,26,0.44)]'
-              : 'shadow-[0_16px_38px_-14px_rgba(24,28,26,0.22)]'
+              ? 'shadow-[0_24px_56px_-12px_rgba(0,0,0,0.8)] group-hover:shadow-[0_32px_68px_-10px_rgba(139,92,246,0.34)]'
+              : 'shadow-[0_18px_40px_-14px_rgba(0,0,0,0.65)]'
           }`}
         >
           {!imgFailed && resolvedPoster ? (
@@ -104,11 +104,11 @@ export function EventCard({
               className="w-full h-full object-cover"
             />
           ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#BEC3BF] to-[#A7ADA9] px-5 text-center">
-              <span className="text-[11px] uppercase tracking-widest text-[#4A4F4C] font-medium mb-2">
+            <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#191B33] to-[#0D0E1B] px-5 text-center">
+              <span className="text-[11px] uppercase tracking-widest text-amber-300 font-medium mb-2">
                 {event.category}
               </span>
-              <span className="text-sm font-semibold text-[#1F2421] leading-snug line-clamp-3">
+              <span className="text-sm font-semibold text-white leading-snug line-clamp-3">
                 {event.title}
               </span>
             </div>
@@ -117,8 +117,8 @@ export function EventCard({
 
         {/* Muted sans-serif title below poster */}
         <p
-          className={`mt-3.5 px-2 text-[13px] sm:text-[14px] leading-snug font-normal truncate transition-opacity duration-200 ${
-            isActive ? 'text-[#2F3431] font-medium' : 'text-[#6B706D]'
+          className={`mt-3.5 px-2 text-[13px] sm:text-[14px] leading-snug truncate transition-opacity duration-200 ${
+            isActive ? 'text-white font-medium' : 'text-slate-400 font-normal'
           }`}
           style={{ fontFamily: '"Inter", var(--font-sans)' }}
         >

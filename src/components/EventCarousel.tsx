@@ -209,7 +209,7 @@ export function EventCarousel({
   return (
     <section
       aria-label="Featured Competitions Coverflow"
-      className="w-full bg-[#CDD1CE] text-[#1F2421] py-20 sm:py-28 overflow-x-clip"
+      className="w-full bg-gradient-to-b from-[#07070D] via-[#0B0C18] to-[#0A0B14] border-t border-white/10 text-slate-100 py-16 sm:py-24 overflow-x-clip"
       style={{ fontFamily: '"Inter", var(--font-sans)' }}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -225,7 +225,7 @@ export function EventCarousel({
           {[-1, 0, 1].map((slot) => (
             <div
               key={slot}
-              className={`rounded-[20px] bg-[#BDC2BF] animate-pulse ${
+              className={`rounded-[20px] bg-[#15172B] animate-pulse ${
                 slot === 0 ? 'w-[280px] aspect-[5/7]' : 'hidden sm:block w-[220px] aspect-[5/7] opacity-60'
               }`}
             />
@@ -233,8 +233,8 @@ export function EventCarousel({
         </div>
       ) : events.length === 0 ? (
         <div className="max-w-lg mx-auto px-6 py-16 text-center space-y-4">
-          <p className="text-lg font-medium text-[#1F2421]">No events match this category yet</p>
-          <p className="text-sm text-[#6B706D]">
+          <p className="text-lg font-medium text-white">No events match this category yet</p>
+          <p className="text-sm text-slate-400">
             Select another wing or explore the complete festival catalog.
           </p>
           {emptyAction}
@@ -249,7 +249,7 @@ export function EventCarousel({
             aria-label="Event posters carousel — use arrow keys or swipe to browse"
             onKeyDown={handleKeyDown}
             onWheel={handleWheel}
-            className="relative w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F2421]/50"
+            className="relative w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50"
           >
             <motion.div
               onPanEnd={handlePanEnd}
@@ -293,7 +293,7 @@ export function EventCarousel({
                   disabled={activeIndex === 0}
                   onClick={() => stepBy(-1)}
                   aria-label="Previous event"
-                  className="pointer-events-auto w-10 h-10 rounded-full bg-white/65 hover:bg-white text-[#1F2421] shadow-md backdrop-blur-sm flex items-center justify-center transition-opacity disabled:opacity-25 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F2421]"
+                  className="pointer-events-auto w-10 h-10 rounded-full bg-[#121328]/85 hover:bg-[#1C1E3A] text-white border border-white/15 shadow-lg backdrop-blur-md flex items-center justify-center transition-opacity disabled:opacity-25 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                 >
                   <ChevronLeft className="w-5 h-5" />
                 </button>
@@ -302,7 +302,7 @@ export function EventCarousel({
                   disabled={activeIndex === events.length - 1}
                   onClick={() => stepBy(1)}
                   aria-label="Next event"
-                  className="pointer-events-auto w-10 h-10 rounded-full bg-white/65 hover:bg-white text-[#1F2421] shadow-md backdrop-blur-sm flex items-center justify-center transition-opacity disabled:opacity-25 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F2421]"
+                  className="pointer-events-auto w-10 h-10 rounded-full bg-[#121328]/85 hover:bg-[#1C1E3A] text-white border border-white/15 shadow-lg backdrop-blur-md flex items-center justify-center transition-opacity disabled:opacity-25 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                 >
                   <ChevronRight className="w-5 h-5" />
                 </button>
@@ -322,28 +322,28 @@ export function EventCarousel({
                   transition={{ duration: prefersReducedMotion ? 0 : 0.22 }}
                   className="space-y-4"
                 >
-                  <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs sm:text-[13px] text-[#535855]">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-[#1F2421]">
-                      <Calendar className="w-3.5 h-3.5 text-[#4B504D]" />
+                  <div className="flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1.5 text-xs sm:text-[13px] text-slate-300">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-amber-300">
+                      <Calendar className="w-3.5 h-3.5 text-amber-400" />
                       {activeEvent.date}
                     </span>
-                    <span aria-hidden="true" className="text-[#8D928E]">
+                    <span aria-hidden="true" className="text-slate-600">
                       ·
                     </span>
                     <span className="inline-flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-[#4B504D]" />
+                      <MapPin className="w-3.5 h-3.5 text-fuchsia-400" />
                       {activeEvent.venue}
                     </span>
-                    <span aria-hidden="true" className="text-[#8D928E]">
+                    <span aria-hidden="true" className="text-slate-600">
                       ·
                     </span>
-                    <span className="font-medium text-[#373C39]">{activeEvent.price}</span>
+                    <span className="font-medium text-violet-300">{activeEvent.price}</span>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-center gap-2.5">
                     <Link
                       to={activeEvent.bookingUrl}
-                      className="inline-flex items-center justify-center px-6 py-2.5 text-xs sm:text-sm font-medium text-white bg-[#1F2421] hover:bg-[#111412] rounded-full shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F2421] focus-visible:ring-offset-2 focus-visible:ring-offset-[#CDD1CE]"
+                      className="inline-flex items-center justify-center px-6 py-2.5 text-xs sm:text-sm font-semibold text-slate-950 bg-gradient-to-r from-amber-400 to-yellow-300 hover:brightness-105 rounded-full shadow-lg shadow-amber-500/20 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0C18]"
                     >
                       Book Now
                     </Link>

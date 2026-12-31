@@ -453,7 +453,7 @@ export function HomePage() {
           </div>
         </div>
 
-        {/* Full-Width 3D Coverflow Event Carousel (#CDD1CE Soft Grey-Sage) */}
+        {/* Full-Width 3D Coverflow Event Carousel (Dark Stage Theme) */}
         <div className="mt-12">
           <EventCarousel
             events={carouselEvents}
@@ -462,24 +462,24 @@ export function HomePage() {
             headerControls={
               <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
                 <div>
-                  <h3 className="font-display text-2xl sm:text-3xl font-bold text-[#1F2421]">
+                  <h3 className="font-display text-2xl sm:text-3xl font-bold text-white">
                     Featured Competitions
                   </h3>
-                  <p className="text-sm text-[#6B706D] mt-1">
+                  <p className="text-sm text-slate-400 mt-1">
                     Drag, scroll horizontally, or use arrow keys to browse events and register.
                   </p>
                 </div>
 
-                <div className="flex sm:flex-wrap items-center gap-1.5 p-1.5 bg-white/45 border border-black/10 rounded-xl max-w-full overflow-x-auto no-scrollbar self-start">
+                <div className="flex sm:flex-wrap items-center gap-1.5 p-1.5 bg-white/5 border border-white/10 rounded-xl max-w-full overflow-x-auto no-scrollbar self-start">
                   {[...EVENT_CATEGORIES.map((c) => c.name), 'All'].map((cat) => (
                     <button
                       key={cat}
                       type="button"
                       onClick={() => setSelectedCategory(cat)}
-                      className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                      className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
                         selectedCategory === cat
-                          ? 'bg-[#1F2421] text-white shadow-sm'
-                          : 'text-[#555A57] hover:text-[#1F2421] hover:bg-white/50'
+                          ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-sm'
+                          : 'text-slate-300 hover:text-white hover:bg-white/5'
                       }`}
                     >
                       {cat}
@@ -492,23 +492,27 @@ export function HomePage() {
               <button
                 type="button"
                 onClick={() => setSelectedCategory('All')}
-                className="inline-flex items-center justify-center px-5 py-2.5 text-xs font-medium text-white bg-[#1F2421] rounded-full hover:bg-[#111412]"
+                className="inline-flex items-center justify-center px-5 py-2.5 text-xs font-semibold text-slate-950 bg-amber-400 rounded-full hover:bg-amber-300"
               >
                 Show All Events
               </button>
             }
             renderActiveActions={(carouselItem) => {
               const matched = filteredEvents.find((ev) => ev.slug === carouselItem.id);
-              if (!editMode || !matched) return null;
               return (
-                <button
-                  type="button"
-                  onClick={() => setEditingEvent(matched)}
-                  aria-label={`Edit ${matched.title}`}
-                  className="inline-flex items-center gap-1 px-3.5 py-2.5 text-xs font-medium text-[#1F2421] bg-white/75 border border-black/15 rounded-full hover:bg-white"
-                >
-                  <Pencil className="w-3.5 h-3.5" /> Edit
-                </button>
+                <>
+                  <SaveToScheduleButton slug={carouselItem.id} compact className="rounded-full px-4 py-2.5" />
+                  {editMode && matched && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingEvent(matched)}
+                      aria-label={`Edit ${matched.title}`}
+                      className="inline-flex items-center gap-1 px-3.5 py-2.5 text-xs font-semibold text-fuchsia-200 bg-fuchsia-500/20 border border-fuchsia-400/35 rounded-full hover:bg-fuchsia-500/30"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Edit
+                    </button>
+                  )}
+                </>
               );
             }}
           />
