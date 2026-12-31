@@ -46,6 +46,8 @@ import { GalleryUploadModal } from '../components/GalleryUploadModal';
 import { HeroAutoGallery } from '../components/HeroAutoGallery';
 import { PushNotificationButton } from '../components/PushNotificationButton';
 import { SaveToScheduleButton } from '../components/SaveToScheduleButton';
+import { EventCarousel } from '../components/EventCarousel';
+import type { CarouselEventItem } from '../components/EventCard';
 
 function readUiPrefs(): { category?: string } {
   try {
@@ -58,7 +60,7 @@ function readUiPrefs(): { category?: string } {
 }
 
 export function HomePage() {
-  const { events } = useEvents();
+  const { events, loading: eventsLoading } = useEvents();
   const { settings } = useSiteSettings();
   const { editMode } = useOrganizerAuth();
   const { isInstalled, isIos, promptInstall } = usePwaInstall();
@@ -111,9 +113,24 @@ export function HomePage() {
   }, [loadLiveCms]);
 
   const filteredEvents = useMemo(() => {
-    if (selectedCategory === 'All') return events.slice(0, 12);
+    if (selectedCategory === 'All') return events;
     return events.filter((e) => e.category === selectedCategory);
   }, [events, selectedCategory]);
+
+  const carouselEvents: CarouselEventItem[] = useMemo(
+    () =>
+      filteredEvents.map((ev) => ({
+        id: ev.slug,
+        title: ev.title,
+        posterImage: ev.image,
+        date: ev.scheduleDate,
+        venue: ev.venue,
+        price: 'Free · BHU Students',
+        category: ev.category,
+        bookingUrl: `/register/${ev.slug}`,
+      })),
+    [filteredEvents]
+  );
 
   const selectedDateEvents = useMemo(() => {
     if (!selectedDateKey) return [];
@@ -390,7 +407,7 @@ export function HomePage() {
       )}
 
       {/* Section 01: Cultural Wings & Event Directory */}
-      <section className="py-16 border-t border-white/10">
+      <section className="pt-16 pb-0 border-t border-white/10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
           <div className="space-y-6">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -434,100 +451,67 @@ export function HomePage() {
               ))}
             </div>
           </div>
+        </div>
 
-          <div className="space-y-8 pt-4">
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-              <div>
-                <h3 className="font-display text-2xl sm:text-3xl font-bold text-white">
-                  Featured Competitions
-                </h3>
-                <p className="text-sm text-slate-400 mt-1">
-                  Select a wing to preview rules, venues, schedules, and register online.
-                </p>
+        {/* Full-Width 3D Coverflow Event Carousel (#CDD1CE Soft Grey-Sage) */}
+        <div className="mt-12">
+          <EventCarousel
+            events={carouselEvents}
+            loading={eventsLoading}
+            resetToken={selectedCategory}
+            headerControls={
+              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+                <div>
+                  <h3 className="font-display text-2xl sm:text-3xl font-bold text-[#1F2421]">
+                    Featured Competitions
+                  </h3>
+                  <p className="text-sm text-[#6B706D] mt-1">
+                    Drag, scroll horizontally, or use arrow keys to browse events and register.
+                  </p>
+                </div>
+
+                <div className="flex sm:flex-wrap items-center gap-1.5 p-1.5 bg-white/45 border border-black/10 rounded-xl max-w-full overflow-x-auto no-scrollbar self-start">
+                  {[...EVENT_CATEGORIES.map((c) => c.name), 'All'].map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSelectedCategory(cat)}
+                      className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                        selectedCategory === cat
+                          ? 'bg-[#1F2421] text-white shadow-sm'
+                          : 'text-[#555A57] hover:text-[#1F2421] hover:bg-white/50'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
               </div>
-
-              <div className="flex sm:flex-wrap items-center gap-1.5 p-1.5 bg-white/5 border border-white/10 rounded-xl max-w-full overflow-x-auto no-scrollbar self-start">
-                {[...EVENT_CATEGORIES.map((c) => c.name), 'All'].map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setSelectedCategory(cat)}
-                    className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
-                      selectedCategory === cat
-                        ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-sm'
-                        : 'text-slate-300 hover:text-white hover:bg-white/5'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredEvents.map((ev) => (
-                <article
-                  key={ev.slug}
-                  className="group flex flex-col rounded-2xl border border-white/10 bg-[#0D0E1B] overflow-hidden hover:border-violet-400/50 transition-all"
+            }
+            emptyAction={
+              <button
+                type="button"
+                onClick={() => setSelectedCategory('All')}
+                className="inline-flex items-center justify-center px-5 py-2.5 text-xs font-medium text-white bg-[#1F2421] rounded-full hover:bg-[#111412]"
+              >
+                Show All Events
+              </button>
+            }
+            renderActiveActions={(carouselItem) => {
+              const matched = filteredEvents.find((ev) => ev.slug === carouselItem.id);
+              if (!editMode || !matched) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => setEditingEvent(matched)}
+                  aria-label={`Edit ${matched.title}`}
+                  className="inline-flex items-center gap-1 px-3.5 py-2.5 text-xs font-medium text-[#1F2421] bg-white/75 border border-black/15 rounded-full hover:bg-white"
                 >
-                  <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#131426]">
-                    <SafeImage
-                      src={ev.image}
-                      alt={ev.title}
-                      className="w-full h-full object-cover object-[center_20%] group-hover:scale-105 transition-transform duration-300"
-                      fallbackLabel={ev.title}
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0D0E1B] via-transparent to-transparent" />
-                    <div className="absolute top-3 left-3 flex items-center gap-1.5">
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-black/65 backdrop-blur-md text-amber-300 border border-amber-400/30">
-                        {ev.category}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-black/65 backdrop-blur-md text-slate-200 border border-white/15">
-                        {ev.participationType}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between text-xs text-slate-400">
-                        <span className="font-mono text-violet-300">{ev.code}</span>
-                        <span>{ev.scheduleDate}</span>
-                      </div>
-                      <h4 className="font-display text-lg font-bold text-white leading-snug">
-                        {ev.title}
-                      </h4>
-                      <p className="text-sm text-slate-400 line-clamp-2">{ev.shortDescription}</p>
-                    </div>
-
-                    <div className="pt-4 border-t border-white/10 flex items-center justify-between gap-3">
-                      <span className="text-xs text-slate-400 truncate">{ev.venue}</span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {editMode && (
-                          <button
-                            type="button"
-                            onClick={() => setEditingEvent(ev)}
-                            aria-label={`Edit ${ev.title}`}
-                            className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-fuchsia-200 bg-fuchsia-500/20 border border-fuchsia-400/35 rounded-lg hover:bg-fuchsia-500/30"
-                          >
-                            <Pencil className="w-3.5 h-3.5" /> Edit
-                          </button>
-                        )}
-                        <SaveToScheduleButton slug={ev.slug} compact />
-                        <Link
-                          to={`/register/${ev.slug}`}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-400 rounded-lg hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0"
-                        >
-                          {ev.registrationOpen === false ? 'View Details' : 'Register'}
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </Link>
-                      </div>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </div>
+                  <Pencil className="w-3.5 h-3.5" /> Edit
+                </button>
+              );
+            }}
+          />
         </div>
       </section>
 
