@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_ANNOUNCEMENTS,
   FESTIVAL_EVENTS,
   TENTATIVE_SCHEDULE_TIMELINE,
   getScheduleDateTimestamp,
@@ -14,6 +15,7 @@ describe('AAKANKSHA 2027 tentative schedule', () => {
     for (const ev of FESTIVAL_EVENTS) {
       expect(ev.scheduleDate).not.toBe('To Be Announced');
       expect(ev.scheduleDate).toContain('Tentative');
+      expect(ev.registrationOpen).toBe(true);
     }
 
     expect(bySlug.get('quiz')?.scheduleDate).toContain('28 Jan');
@@ -88,5 +90,13 @@ describe('AAKANKSHA 2027 tentative schedule', () => {
       { slug: 'jan-28', scheduleDate: '28 Jan 2027 (Tentative)', serialNo: 3, title: 'Quiz' },
     ]);
     expect(custom.map((e) => e.slug)).toEqual(['jan-28', 'feb-18', 'tba']);
+  });
+
+  it('publishes open-registration notices and tentative Grand Finale date', () => {
+    const combined = DEFAULT_ANNOUNCEMENTS.map((a) => `${a.title} ${a.summary}`).join(' ');
+    expect(combined).toMatch(/registrations now open/i);
+    expect(combined).toMatch(/21 Feb 2027.*Tentative/i);
+    expect(combined).not.toMatch(/currently closed/i);
+    expect(combined).not.toMatch(/Dates To Be Announced/i);
   });
 });

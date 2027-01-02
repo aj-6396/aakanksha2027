@@ -18,7 +18,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   scheduleSubtitle:
     'Tentative Schedule: 28 Jan – 18 Feb Competitions · 21 Feb Grand Finale at Swatantrata Bhawan.',
   registrationBanner:
-    'Event registration forms are currently closed and will open individually soon. Please review the official rules meanwhile.',
+    'Registrations are now open for all 49 events! Register with your @bhu.ac.in email and save events to My Schedule.',
   showRegistrationBanner: true,
   brochureUrl: '',
   contactEmail: 'isc.aakanksha@bhu.ac.in',

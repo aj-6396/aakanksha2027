@@ -199,7 +199,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Judgement is based on taal, selection of raga, composition, and general impression.',
       'Report at least 30 minutes prior with a valid BHU Student ID card or passbook.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'solo-vocal-classical',
@@ -229,7 +229,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Judgement is based on taal, selection of raga, composition, and general impression.',
       'Valid Institute of Science / BHU Student ID card is mandatory.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'solo-vocal-bollywood',
@@ -263,7 +263,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Up to 3 accompanists will be available only in the final round.',
       'Report 30 minutes prior with valid BHU ID card.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'solo-vocal-western',
@@ -297,7 +297,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Up to 3 accompanists permitted.',
       'Judgement is based on rhythm, coordination, pitch, and general impression.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'instrumental-percussion',
@@ -332,7 +332,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Up to 3 accompanists allowed (total 4 on stage).',
       'Judgement is based on taal, rhythm, composition, and general impression.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'instrumental-non-percussion',
@@ -367,7 +367,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Up to 3 accompanists permitted.',
       'Judgement is based on taal, rhythm, composition, and general impression.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
 
   // ================= SOLO EVENTS: DANCE (7–10) =================
@@ -404,7 +404,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Submit 3 copies of a brief note on the dance story and song meaning (Hindi/English) at reporting.',
       'Judgement is based on taal, technique, rhythm, expression, costumes, makeup, and footwork.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'solo-dance-film',
@@ -437,7 +437,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Judgement is based on costumes, movements, and expression.',
       'Up to 3 accompanists permitted.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'solo-dance-western',
@@ -471,7 +471,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Allotted duration is 6 minutes; up to 3 accompanists permitted.',
       'Judgement is based on costumes, movement, and expression.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'creative-dance',
@@ -504,7 +504,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Allotted duration is 10 minutes; up to 3 accompanists allowed.',
       'No explosive, fire, or hazardous props permitted.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
 
   // ================= SOLO EVENTS: LITERARY (11–23) =================
@@ -534,7 +534,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Essay must be written on prescribed sheets provided at the venue.',
       'Mobile phones and unfair means lead to immediate disqualification.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'essay-writing-english',
@@ -562,7 +562,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Essay must be written on prescribed sheets; mobile phones are prohibited.',
       'Report 30 minutes before start with valid BHU ID card.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'essay-writing-sanskrit',
@@ -590,7 +590,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Essay must be written on prescribed sheets; mobile phones are prohibited.',
       'Report 30 minutes before start with valid BHU ID card.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'poetry-hindi',
@@ -621,7 +621,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Allotted duration is 5 minutes.',
       'Written copy of the poem must be submitted to the judges at the time of participation.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'poetry-english',
@@ -652,7 +652,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Allotted duration is 5 minutes.',
       'Submit written contents of the poem to the judges at participation time.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'poetry-sanskrit',
@@ -683,7 +683,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Judgement is based on context, expression, and presentation.',
       'Written copy of the poem must be submitted to the judges at the venue.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'short-story-hindi',
@@ -715,7 +715,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Word limit: minimum 3000 words; story must be written on prescribed sheets within 60 minutes.',
       'Mobile phones and reference materials are prohibited.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'short-story-english',
@@ -747,7 +747,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Word limit: minimum 3000 words; story must be written on prescribed sheets within 60 minutes.',
       'Mobile phones are strictly prohibited.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'turncoat-hindi',
@@ -775,7 +775,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Judged on content, language/grammar, contrast of presentation, and skill.',
       'Valid BHU ID card required at check-in.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'turncoat-english',
@@ -803,7 +803,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Judged on content, grammar, contrast of presentation, and delivery.',
       'Valid BHU ID card required at check-in.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'elocution-hindi',
@@ -831,7 +831,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Paper reading is NOT allowed; sequence decided by draw of lots.',
       'Judgement based on content, language/grammar, pronunciation, and presentation.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'elocution-english',
@@ -859,7 +859,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Paper reading is NOT allowed; sequence decided by draw of lots.',
       'Judgement based on content, grammar, pronunciation, and presentation.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'elocution-sanskrit',
@@ -887,7 +887,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Paper reading is NOT allowed; sequence decided by draw of lots.',
       'Judgement based on content, grammar, pronunciation, and presentation.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
 
   // ================= SOLO EVENTS: THEATRE (24–26) =================
@@ -921,7 +921,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Medium of expression can be Hindi, English, or both; allotted time is 5 minutes.',
       'Judged on skill in imitating, variety of voices/sounds, and presentation.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'monoacting',
@@ -953,7 +953,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Stage properties are allowed, but NO extra time for stage setting will be given.',
       'Valid BHU ID card is mandatory at reporting.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'standup-comedy',
@@ -981,7 +981,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Content must be culturally appropriate, respectful, and free from offensive language.',
       'Must arrive 15 minutes before slot for stage preparation.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
 
   // ================= SOLO EVENTS: FINE ARTS (27–34) =================
@@ -1010,7 +1010,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Duration is 135 minutes (2 hrs 15 mins); mobile phones are strictly prohibited.',
       'No wording except a brief caption is allowed on the artwork.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'sketching',
@@ -1037,7 +1037,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Bring your own pencils/sketching tools; mobile phones are strictly prohibited.',
       'No wording except caption is allowed.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'mehndi',
@@ -1068,7 +1068,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Participants may bring one assistant on whose palm they draw mehndi.',
       'Mobile phones are strictly prohibited inside the Fine Arts venue.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'rangoli',
@@ -1101,7 +1101,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Participants must bring all their own materials; duration is 135 minutes.',
       'Rangoli must be prepared strictly within the space provided by the event in-charge.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'on-the-spot-photography',
@@ -1128,7 +1128,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Capture 5 photographs within 135 minutes on the theme announced on the spot.',
       'Mixing, matching, morphing, or Photoshop/enhancing software is strictly prohibited.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'collage',
@@ -1155,7 +1155,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Collage must be prepared from old magazines; bring your own scissors, glue, and materials.',
       'Mobile phones are strictly prohibited.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'poster-making',
@@ -1181,7 +1181,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Drawing sheet (22 x 15 inch) will be provided; participants bring their own colors and materials.',
       'Duration is 135 minutes; mobile phones are prohibited.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'cartooning',
@@ -1207,7 +1207,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Drawing sheet (22 x 15 inch) will be provided; bring your own drawing materials.',
       'Duration is 135 minutes; mobile phones are prohibited.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
 
   // ================= SOLO EVENTS: MISCELLANEOUS (35) =================
@@ -1240,7 +1240,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Share your self-portrait through the official Instagram page @iscaakanksha after registering.',
       'Modest cropping/lighting adjustments allowed; copyrighted or inappropriate material is disqualified.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
 
   // ================= GROUP EVENTS: MUSIC (36–37) =================
@@ -1281,7 +1281,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Film songs are NOT allowed (except patriotic songs); each team presents 2 songs (1 must be patriotic).',
       'Judgement is based strictly on quality of singing, not makeup, costumes, or stage action.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'group-vocal-western',
@@ -1319,7 +1319,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Up to 6 vocalists + up to 4 accompanists permitted (10 minutes max).',
       'Judgement is based strictly on quality of singing, not makeup, costumes, or action.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
 
   // ================= GROUP EVENTS: DANCE (38–40) =================
@@ -1355,7 +1355,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Tracks from films containing folk/tribal songs are NOT allowed; classical dance is not allowed here.',
       'Submit 3 copies of a brief note on the theme and song text prior to performance.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'group-dance-film',
@@ -1386,7 +1386,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'No remix songs are permitted; bring music on Pen-Drive/USB (no CDs/DVDs).',
       'Accompanists are permitted in the final round.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'choreography',
@@ -1418,7 +1418,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Must reflect a clear theme based on non-film assorted music/medleys or on-the-spot live music.',
       'Every team member must carry a valid BHU Student ID card.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
 
   // ================= GROUP EVENTS: LITERARY (41–44) =================
@@ -1444,10 +1444,10 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
     extraFieldOptions: ['General, Science, Culture & Current Affairs (3-Member Team)'],
     rules: [
       'Fixed team size of 3 participants from BHU.',
-      'Written preliminary round selects top teams for the oral & audio-visual finals (dates to be announced).',
+      'Written preliminary round selects top teams for the oral & audio-visual finals (28 Jan Prelims · 9 Feb Finals, Tentative).',
       'No mobile phones or electronic devices allowed during any round.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'debate-hindi',
@@ -1477,7 +1477,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Stick to Hindi language only; no English words should be used.',
       'Topic announced 24 hours in advance; 5 minutes allotted per speaker.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'debate-english',
@@ -1507,7 +1507,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Stick to English language only; no Hindi words should be used.',
       'Topic announced 24 hours in advance; 5 minutes allotted per speaker.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'debate-sanskrit',
@@ -1537,7 +1537,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Stick to Sanskrit language only; no English/Hindi words should be used.',
       'Topic announced 24 hours in advance; 5 minutes allotted per speaker.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
 
   // ================= GROUP EVENTS: THEATRE (45–48) =================
@@ -1571,7 +1571,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       '30 minutes performance duration + 5 minutes maximum stage setup.',
       'Submit 3 copies of play synopsis before staging; bring own props and makeup.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'mime',
@@ -1603,7 +1603,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Spoken dialogues or conversation are strictly NOT allowed.',
       'Judged on idea, creativity of presentation, makeup, music, and overall impression.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'expression',
@@ -1633,7 +1633,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Theme is given 1 day before the event; dialogues/conversation are NOT allowed.',
       'All team members must carry valid BHU Student ID cards.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
   {
     slug: 'skit',
@@ -1664,7 +1664,7 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
       'Use of makeup, drapery, and background music is allowed.',
       'Personal remarks, aspersions, vulgarity, or character assassination are strictly forbidden.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
 
   // ================= GROUP EVENTS: MISCELLANEOUS (49) =================
@@ -1692,10 +1692,10 @@ export const FESTIVAL_EVENTS: FestivalEvent[] = [
     ],
     rules: [
       'Fixed team size of 3 participants.',
-      'Prelims round consists of MCQ and Short Answer questions; shortlisted teams advance to the Finals (dates to be announced).',
+      'Prelims round consists of MCQ and Short Answer questions; shortlisted teams advance to the Finals (3 Feb Prelims · 9 Feb Finals, Tentative).',
       'Rules for the final treasure hunt round will be briefed on the spot.',
     ],
-    registrationOpen: false,
+    registrationOpen: true,
   },
 ];
 
@@ -1965,27 +1965,27 @@ export const DEFAULT_ANNOUNCEMENTS: Omit<FestivalAnnouncement, 'id' | 'createdAt
   {
     title: 'AAKANKSHA 2027 Tentative Schedule Released (28 Jan – 21 Feb)',
     summary:
-      'Competitions run tentatively from 28 Jan to 18 Feb 2027, culminating in the Grand Finale on 21 Feb 2027.',
+      'Competitions run tentatively from 28 Jan to 18 Feb 2027 (Prelims & Literary/Fine Arts 28 Jan–9 Feb; Stage Rounds 15–18 Feb), culminating in the Grand Finale on 21 Feb 2027 (Tentative).',
     tag: 'Schedule',
     link: '/#schedule',
     pinned: true,
     published: true,
   },
   {
-    title: 'Event Registrations Opening Individually Soon',
+    title: 'Registrations Now Open for All 49 Events',
     summary:
-      'Registration forms are currently closed and will be opened per competition by the organizing committee. Save events to My Schedule to get notified.',
+      'Online registration is now open across every competition for Institute of Science, BHU students. Register with your @bhu.ac.in email and save events to My Schedule for live updates.',
     tag: 'General',
     link: '/events',
     pinned: true,
     published: true,
   },
   {
-    title: 'Grand Finale & Cultural Nights at Swatantrata Bhawan (21 Feb)',
+    title: 'Grand Finale & Cultural Nights at Swatantrata Bhawan · 21 Feb 2027 (Tentative)',
     summary:
-      'Grand Finale celebrations take place on 21 Feb 2027 (Tentative) across Music, Dance, Theatre, Literary, and Fine Arts.',
-    tag: 'General',
-    link: '/gallery',
+      'Final celebrations and grand cultural showcase across Music, Dance, Theatre, Literary, and Fine Arts are scheduled tentatively for 21 Feb 2027 at Swatantrata Bhawan, BHU.',
+    tag: 'Schedule',
+    link: '/#schedule',
     pinned: false,
     published: true,
   },
