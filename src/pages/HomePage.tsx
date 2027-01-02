@@ -217,7 +217,7 @@ export function HomePage() {
                     className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 sm:py-3.5 text-sm font-semibold text-white bg-violet-500/20 border border-violet-400/40 rounded-xl hover:bg-violet-500/30 transition-colors whitespace-nowrap"
                   >
                     <Download className="w-4 h-4 text-amber-300" />
-                    Add to Home Screen
+                    Download as App
                   </button>
                 )}
                 <button
@@ -233,7 +233,7 @@ export function HomePage() {
               {showInstallHelp && !isInstalled && (
                 <div className="stage-glass rounded-xl border border-violet-400/30 p-3.5 text-xs text-slate-200 flex items-start justify-between gap-3">
                   <div className="space-y-1 leading-relaxed">
-                    <p className="font-semibold text-amber-300">Install AAKANKSHA 2027 on Your Home Screen</p>
+                    <p className="font-semibold text-amber-300">Download AAKANKSHA 2027 as App</p>
                     {isIos ? (
                       <p>
                         Tap the <Share className="w-3.5 h-3.5 inline mx-0.5 text-amber-300" />{' '}
