@@ -266,7 +266,7 @@ export function EventEditModal({
     String(event?.maxTeamSize || event?.minTeamSize || 1)
   );
   const [maxAccompanists, setMaxAccompanists] = useState(String(event?.maxAccompanists ?? 0));
-  const [image, setImage] = useState(event?.image || '/img/events/miscallenous.jpeg');
+  const [image, setImage] = useState(event?.image || '/img/gallery/2027/24.jpg');
   const [scheduleDate, setScheduleDate] = useState(event?.scheduleDate || 'To Be Announced');
   const [scheduleTime, setScheduleTime] = useState(event?.scheduleTime || 'New Lecture Theatre Complex, I.Sc., BHU');
   const [phase, setPhase] = useState(event?.phase || 'Phase 2 (Stage & Auditions)');

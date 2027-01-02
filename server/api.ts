@@ -1926,7 +1926,7 @@ export function createApiApp() {
     const phase = cleanText(body.phase, 80) || 'Phase 1 (Prelims & Written)';
     const venue = cleanText(body.venue, 140) || 'Institute of Science, BHU';
     const shortDescription = cleanText(body.shortDescription, 300);
-    const image = cleanText(body.image, 200) || '/img/events/miscallenous.jpeg';
+    const image = cleanText(body.image, 200) || '/img/gallery/2027/24.jpg';
     const extraFieldLabel = cleanText(body.extraFieldLabel, 80) || 'Performance / Entry Track';
     const minTeamSizeRaw =
       body.minTeamSize !== undefined
